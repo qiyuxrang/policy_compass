@@ -1,0 +1,23 @@
+[project]
+name = "policy-compass"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# prompt 文件是中文散文，行长限制不适用
+"policy_compass/graph/prompts.py" = ["E501"]
+
+[tool.pytest.ini_options]
+markers = [
+    "integration: 需要本地 Milvus 或完整依赖",
+    "eval: 需要真实 API key 的端到端评测",
+]
+addopts = "-m 'not integration and not eval'"
+asyncio_mode = "auto"
