@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>政策罗盘 · 应届生政策问答</title>
+<style>
+  body { font-family: system-ui, "Microsoft YaHei"; max-width: 860px; margin: 0 auto; padding: 16px; background: #f7f8fa; }
+  h1 { font-size: 20px; } .bar { display: flex; gap: 8px; }
+  select, input, button { padding: 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 14px; }
+  input { flex: 1; } button { background: #2563eb; color: #fff; border: 0; cursor: pointer; }
+  .timeline { font-size: 12px; color: #666; margin: 12px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .step { background: #eef2ff; border-radius: 12px; padding: 2px 10px; }
+  .step.done { background: #dcfce7; }
+  .answer { background: #fff; border-radius: 12px; padding: 16px; min-height: 60px; white-space: pre-wrap; line-height: 1.7; }
+  .cite { background: #fff; border-left: 3px solid #2563eb; margin-top: 8px; padding: 10px 12px; font-size: 13px; }
+  .cite b { color: #2563eb; }
+  .warn { background: #fef3c7; border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 13px; display: none; }
+  .refusal { color: #b45309; }
+</style>
+</head>
+<body>
+<h1>🧭 政策罗盘 <small style="color:#888;font-weight:normal">时效感知的应届生政策问答</small></h1>
+<div class="bar">
+  <select id="city">
+    <option value="">自动识别城市</option>
+    <option>北京</option><option>上海</option><option>广州</option>
+    <option>深圳</option><option>杭州</option><option>西安</option>
+  </select>
+  <input id="q" placeholder="例：西安应届本科生落户有什么补贴？" onkeydown="if(event.key==='Enter')ask()">
+  <button onclick="ask()">提问</button>
+</div>
+<div class="timeline" id="timeline"></div>
+<div class="warn" id="warn"></div>
+<div class="answer" id="answer">回答将显示在这里，并附文件引用。</div>
+<div id="cites"></div>
+<script>
+const NODE_LABELS = { route: "意图路由", retrieve: "混合检索", grade: "相关性评分",
+  rewrite: "查询改写", generate: "生成回答", verify: "答案校验",
+  clarify: "需要澄清", chitchat: "闲聊拦截", refuse: "拒答", degrade: "降级输出" };
+
+async function ask() {
+  const q = document.getElementById("q").value.trim();
+  if (!q) return;
+  const timeline = document.getElementById("timeline");
+  const answer = document.getElementById("answer");
+  const cites = document.getElementById("cites");
+  const warn = document.getElementById("warn");
+  timeline.innerHTML = ""; answer.textContent = ""; cites.innerHTML = "";
+  warn.style.display = "none"; answer.classList.remove("refusal");
+
+  const resp = await fetch("/api/chat", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query: q, city: document.getElementById("city").value || null }),
+  });
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf("\n\n")) >= 0) {
+      const line = buf.slice(0, idx).trim(); buf = buf.slice(idx + 2);
+      if (!line.startsWith("data: ")) continue;
+      handle(JSON.parse(line.slice(6)));
+    }
+  }
+  function handle(ev) {
+    if (ev.type === "node" && ev.status === "start") {
+      const s = document.createElement("span");
+      s.className = "step"; s.id = "step-" + ev.node;
+      s.textContent = NODE_LABELS[ev.node] || ev.node;
+      timeline.appendChild(s);
+    } else if (ev.type === "node" && ev.status === "end") {
+      const s = document.getElementById("step-" + ev.node);
+      if (s) s.classList.add("done");
+    } else if (ev.type === "token") {
+      answer.textContent += ev.content;
+    } else if (ev.type === "degraded") {
+      warn.style.display = "block";
+      warn.textContent = "⚠️ 组件降级：" + ev.component + "（" + ev.reason + "），检索质量可能受影响";
+    } else if (ev.type === "citations") {
+      cites.innerHTML = ev.items.map(c =>
+        `<div class="cite"><b>《${c.title}》</b>（${c.doc_no}）${c.article_no}<br>${c.quote}…` +
+        (c.url ? ` <a href="${c.url}" target="_blank">原文</a>` : "") + `</div>`).join("");
+    } else if (ev.type === "final") {
+      answer.textContent = ev.content;           // 以最终校验稿为准（覆盖流式草稿）
+      if (ev.refusal) answer.classList.add("refusal");
+    } else if (ev.type === "error") {
+      answer.textContent = "出错了：" + ev.message;
+    }
+  }
+}
+</script>
+</body>
+</html>
