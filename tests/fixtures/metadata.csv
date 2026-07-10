@@ -1,0 +1,3 @@
+city,doc_title,doc_no,publish_date,effective_date,validity,supersedes,superseded_by,source_url,file
+测试市,测试市应届生补贴办法（2025版）,测人社发〔2025〕1号,2025-01-10,2025-02-01,有效,,,https://example.gov/2025,raw/测试市/补贴办法2025.txt
+测试市,测试市应届生补贴办法（2026版）,测人社发〔2026〕9号,2026-01-15,2026-03-01,有效,测人社发〔2025〕1号,,https://example.gov/2026,raw/测试市/补贴办法2026.txt
