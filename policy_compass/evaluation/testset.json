@@ -1,0 +1,15 @@
+{
+  "cases": [
+    {"id": "qa-01", "type": "qa", "query": "测试市本科应届生生活补贴多少钱", "city": "测试市",
+     "expect_doc_no": "测人社发〔2026〕9号", "expect_answer_contains": ["15000"]},
+    {"id": "qa-02", "type": "qa", "query": "测试市硕士补贴标准", "city": "测试市",
+     "expect_doc_no": "测人社发〔2026〕9号", "expect_answer_contains": ["40000"]},
+    {"id": "temporal-01", "type": "temporal", "query": "测试市应届生补贴申请期限", "city": "测试市",
+     "forbidden_doc_no": "测人社发〔2025〕1号", "expect_answer_contains": ["两年"]},
+    {"id": "temporal-02", "type": "temporal", "query": "测试市本科补贴金额", "city": "测试市",
+     "forbidden_doc_no": "测人社发〔2025〕1号", "expect_answer_contains": ["15000"]},
+    {"id": "refusal-01", "type": "refusal", "query": "测试市个体工商户税收优惠政策", "city": "测试市"},
+    {"id": "compare-01", "type": "compare", "query": "测试市2025和2026补贴办法有什么变化", "city": "测试市",
+     "expect_answer_contains": ["10000", "15000"]}
+  ]
+}
