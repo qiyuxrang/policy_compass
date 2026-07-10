@@ -1,0 +1,35 @@
+"""需要本地 Milvus（docker compose up milvus）。用假向量避免真实 Embedding 调用。"""
+
+import pytest
+
+from policy_compass.ingest.indexer import ensure_collection, get_milvus, upsert_doc
+from policy_compass.models import Chunk
+from policy_compass.retrieval.dense import dense_search
+
+pytestmark = pytest.mark.integration
+
+
+def _chunk(cid, validity="有效", city="测试市"):
+    return Chunk(
+        chunk_id=cid,
+        text=f"[T·{cid}·第一条] 内容",
+        city=city,
+        doc_no=cid.split("-")[0],
+        doc_title="T",
+        article_no="第一条",
+        validity=validity,
+    )
+
+
+async def test_upsert_and_filtered_search(tmp_path, monkeypatch):
+    import policy_compass.ingest.indexer as idx
+
+    monkeypatch.setattr(idx, "CHUNKS_PATH", tmp_path / "chunks.jsonl")
+    client = get_milvus()
+    ensure_collection(client)
+    vec_a, vec_b = [1.0] + [0.0] * 1023, [0.0, 1.0] + [0.0] * 1022
+    upsert_doc(client, "A", [_chunk("A-0")], [vec_a])
+    upsert_doc(client, "B", [_chunk("B-0", validity="废止")], [vec_b])
+    got = await dense_search(client, vec_a, city="测试市", top_k=5)
+    ids = [c.chunk_id for c in got]
+    assert "A-0" in ids and "B-0" not in ids  # 废止被过滤下推排除
