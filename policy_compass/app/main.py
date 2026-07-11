@@ -30,6 +30,7 @@ GRAPH = {}  # lifespan 填充：{"graph": ...}
 class ChatRequest(BaseModel):
     query: str
     city: str | None = None  # 前端城市选择器直传，优先于路由抽取
+    history: list[dict] = []
 
 
 def event_to_sse(ev: dict) -> dict | None:
@@ -43,6 +44,48 @@ def event_to_sse(ev: dict) -> dict | None:
         content = ev["data"]["chunk"].content
         return {"type": "token", "content": content} if content else None
     return None
+
+
+def retrieved_to_sse(output: dict) -> dict | None:
+    chunks = output.get("chunks") or []
+    if not chunks:
+        return None
+
+    docs: dict[str, dict] = {}
+    for chunk in chunks:
+        doc_no = getattr(chunk, "doc_no", "")
+        title = getattr(chunk, "doc_title", "")
+        key = doc_no or title
+        if not key:
+            continue
+
+        item = docs.setdefault(
+            key,
+            {
+                "doc_no": doc_no,
+                "title": title,
+                "url": getattr(chunk, "source_url", ""),
+                "articles": [],
+                "score": float(getattr(chunk, "score", 0.0) or 0.0),
+            },
+        )
+        article_no = getattr(chunk, "article_no", "")
+        if article_no and article_no not in item["articles"]:
+            item["articles"].append(article_no)
+        item["score"] = max(item["score"], float(getattr(chunk, "score", 0.0) or 0.0))
+
+    items = list(docs.values())[:6]
+    return {"type": "retrieved", "items": items} if items else None
+
+
+def client_error_message(exc: Exception) -> str:
+    msg = str(exc).lower()
+    if "429" in msg or "rate limit" in msg or "free-models-per-day" in msg:
+        return (
+            "免费模型额度已用完或正在限流。系统会尽量使用知识库原文兜底；"
+            "也可以稍后再试或更换 API key。"
+        )
+    return str(exc)
 
 
 @asynccontextmanager
@@ -68,7 +111,7 @@ app = FastAPI(title="政策罗盘", lifespan=lifespan)
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
     async def stream():
-        state = {"query": req.query, "history": []}
+        state = {"query": req.query, "history": req.history[-4:]}
         if req.city:
             state["city"] = req.city
         # 累积各节点 on_chain_end 的 partial state，图跑完即为最终状态的浅合并
@@ -83,7 +126,12 @@ async def chat(req: ChatRequest):
                     and ev.get("name") in NODE_NAMES
                     and isinstance(ev.get("data", {}).get("output"), dict)
                 ):
-                    final.update(ev["data"]["output"])
+                    output = ev["data"]["output"]
+                    if ev.get("name") == "retrieve":
+                        retrieved = retrieved_to_sse(output)
+                        if retrieved:
+                            yield f"data: {json.dumps(retrieved, ensure_ascii=False)}\n\n"
+                    final.update(output)
             for d in final.get("degraded") or []:
                 yield f"data: {json.dumps({'type': 'degraded', **d}, ensure_ascii=False)}\n\n"
             cits = [asdict(c) for c in final.get("citations") or []]
@@ -106,7 +154,9 @@ async def chat(req: ChatRequest):
                 + "\n\n"
             )
         except Exception as e:
-            err = json.dumps({"type": "error", "message": str(e)}, ensure_ascii=False)
+            err = json.dumps(
+                {"type": "error", "message": client_error_message(e)}, ensure_ascii=False
+            )
             yield f"data: {err}\n\n"
 
     return StreamingResponse(

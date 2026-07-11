@@ -13,7 +13,11 @@ from policy_compass.config import get_settings
 def make_chat_model() -> ChatOpenAI:
     s = get_settings()
     return ChatOpenAI(
-        model=s.llm_model, base_url=s.llm_base_url, api_key=s.llm_api_key, temperature=0.1
+        model=s.llm_model,
+        base_url=s.llm_base_url,
+        api_key=s.llm_api_key,
+        temperature=0.1,
+        timeout=30,
     )
 
 

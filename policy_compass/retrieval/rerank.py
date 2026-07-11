@@ -14,7 +14,7 @@ BREAKER = CircuitBreaker()
 async def rerank_chunks(query: str, chunks: list[Chunk], top_n: int = 5) -> list[Chunk]:
     if not chunks:
         return []
-    if BREAKER.is_open:
+    if BREAKER.is_open or not (_S.rerank_base_url and _S.rerank_api_key and _S.rerank_model):
         return chunks[:top_n]
     try:
         resp = await CLIENT.post(

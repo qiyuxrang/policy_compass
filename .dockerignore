@@ -1,0 +1,10 @@
+.git
+.agentdocs
+.venv
+volumes
+data/raw
+data/chunks.jsonl
+__pycache__
+.pytest_cache
+.ruff_cache
+*.pyc

@@ -6,6 +6,7 @@ import json
 import pytest
 
 from policy_compass.graph.build import build_graph
+from policy_compass.graph.nodes import _quote
 from policy_compass.models import Chunk
 
 pytestmark = pytest.mark.integration
@@ -24,6 +25,14 @@ def _chunk(cid, text, validity="有效"):
 
 
 GOOD = _chunk("A-0", "[文件A·A号·第二条] 本科应届生发放生活补贴10000元")
+
+
+def test_quote_skips_metadata_header():
+    chunk = _chunk(
+        "A-1",
+        "[文件A·A号·段落1] 文件A\n发文字号：A号\n发布时间：2024-01-01\n正文第一句。",
+    )
+    assert _quote(chunk) == "正文第一句。"
 
 
 class FakeRetriever:
@@ -56,6 +65,11 @@ class FakeLLM:
         return self._pick(prompt)
 
 
+class RateLimitedGenerateLLM(FakeLLM):
+    async def ainvoke_text(self, prompt, tags=None):
+        raise RuntimeError("Error code: 429 - free-models-per-day")
+
+
 ROUTE_QA = '{"intent": "qa", "city": "测试市", "compare_targets": []}'
 GRADE_OK = '{"grade": "sufficient", "reason": "ok"}'
 VERIFY_OK = '{"unsupported": []}'
@@ -76,6 +90,20 @@ async def test_happy_path_qa():
     assert out["citations"][0].doc_no == "A"
 
 
+async def test_generate_rate_limit_falls_back_to_quotes():
+    llm = RateLimitedGenerateLLM(
+        {
+            "路由器": [ROUTE_QA],
+            "评估器": [GRADE_OK],
+            "审校器": [VERIFY_OK],
+        }
+    )
+    graph = build_graph(FakeRetriever([GOOD]), llm)
+    out = await graph.ainvoke({"query": "测试市本科补贴多少", "history": []})
+    assert "额度受限" in out["final_answer"]
+    assert out["citations"][0].doc_no == "A"
+
+
 async def test_clarify_when_no_city():
     llm = FakeLLM({"路由器": ['{"intent": "clarify", "city": null, "compare_targets": []}']})
     graph = build_graph(FakeRetriever([GOOD]), llm)
@@ -88,6 +116,69 @@ async def test_chitchat_refused():
     graph = build_graph(FakeRetriever([GOOD]), llm)
     out = await graph.ainvoke({"query": "讲个笑话", "history": []})
     assert "政策" in out["final_answer"]
+
+
+async def test_ack_after_policy_answer_is_not_refused():
+    graph = build_graph(FakeRetriever([GOOD]), FakeLLM({}))
+    out = await graph.ainvoke(
+        {
+            "query": "好的",
+            "history": [{"query": "测试市本科补贴多少", "answer": "本科补贴10000元 [1]"}],
+        }
+    )
+    assert out.get("refusal_reason") is None
+    assert "继续追问" in out["final_answer"]
+
+
+async def test_followup_retrieval_uses_previous_question():
+    class SpyRetriever(FakeRetriever):
+        async def retrieve(self, query, city=None, include_expired=False):
+            assert "西安本科补贴多少" in query
+            assert "申请条件" in query
+            return await super().retrieve(query, city, include_expired)
+
+    llm = FakeLLM(
+        {
+            "路由器": ['{"intent": "qa", "city": null, "compare_targets": []}'],
+            "评估器": [GRADE_OK],
+            "咨询助手": ["申请条件见资料 [1]"],
+            "审校器": [VERIFY_OK],
+        }
+    )
+    graph = build_graph(SpyRetriever([GOOD]), llm)
+    out = await graph.ainvoke(
+            {
+                "query": "申请条件呢",
+                "history": [{"query": "西安本科补贴多少", "answer": "本科补贴10000元 [1]"}],
+            }
+    )
+    assert out["city"] == "西安"
+    assert out["final_answer"] == "申请条件见资料 [1]"
+
+
+async def test_new_topic_retrieval_ignores_previous_question():
+    class SpyRetriever(FakeRetriever):
+        async def retrieve(self, query, city=None, include_expired=False):
+            assert "就业见习" not in query
+            assert query == "社保补贴多少"
+            return await super().retrieve(query, city, include_expired)
+
+    llm = FakeLLM(
+        {
+            "路由器": ['{"intent": "qa", "city": null, "compare_targets": []}'],
+            "评估器": [GRADE_OK],
+            "咨询助手": ["社保补贴见资料 [1]"],
+            "审校器": [VERIFY_OK],
+        }
+    )
+    graph = build_graph(SpyRetriever([GOOD]), llm)
+    out = await graph.ainvoke(
+        {
+            "query": "社保补贴多少",
+            "history": [{"query": "西安就业见习补贴多少", "answer": "每人每月1200元 [1]"}],
+        }
+    )
+    assert out["final_answer"] == "社保补贴见资料 [1]"
 
 
 async def test_rewrite_loop_then_refuse():

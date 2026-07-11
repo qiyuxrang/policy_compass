@@ -13,7 +13,7 @@ CLIENT = httpx.AsyncClient(timeout=5.0, headers={"Authorization": f"Bearer {_S.e
 BREAKER = CircuitBreaker()
 
 
-async def embed_texts(texts: list[str], batch_size: int = 32) -> list[list[float]]:
+async def embed_texts(texts: list[str], batch_size: int = 10) -> list[list[float]]:
     """批量向量化。失败向上抛异常，由调用方决定降级；熔断计数在此维护。"""
     vecs: list[list[float]] = []
     for i in range(0, len(texts), batch_size):

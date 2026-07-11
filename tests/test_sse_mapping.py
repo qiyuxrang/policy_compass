@@ -1,4 +1,5 @@
-from policy_compass.app.main import event_to_sse
+from policy_compass.app.main import client_error_message, event_to_sse, retrieved_to_sse
+from policy_compass.models import Chunk
 
 
 def test_node_start_mapped():
@@ -33,6 +34,54 @@ def test_non_answer_stream_ignored():
     assert event_to_sse(ev) is None  # 路由/评分等 JSON 调用不透传 token
 
 
+def test_retrieved_event_groups_chunks_by_document():
+    chunks = [
+        Chunk(
+            chunk_id="1",
+            text="",
+            city="西安",
+            doc_no="市人社发〔2021〕24号",
+            doc_title="关于进一步落实一次性创业补贴政策的通知",
+            article_no="段落1",
+            validity="有效",
+            source_url="https://example.gov/a",
+            score=0.4,
+        ),
+        Chunk(
+            chunk_id="2",
+            text="",
+            city="西安",
+            doc_no="市人社发〔2021〕24号",
+            doc_title="关于进一步落实一次性创业补贴政策的通知",
+            article_no="段落2",
+            validity="有效",
+            source_url="https://example.gov/a",
+            score=0.7,
+        ),
+    ]
+
+    ev = retrieved_to_sse({"chunks": chunks})
+
+    assert ev == {
+        "type": "retrieved",
+        "items": [
+            {
+                "doc_no": "市人社发〔2021〕24号",
+                "title": "关于进一步落实一次性创业补贴政策的通知",
+                "url": "https://example.gov/a",
+                "articles": ["段落1", "段落2"],
+                "score": 0.7,
+            }
+        ],
+    }
+
+
 def test_unknown_event_ignored():
     ev = {"event": "on_retriever_start", "name": "x", "tags": [], "data": {}}
     assert event_to_sse(ev) is None
+
+
+def test_rate_limit_error_sanitized():
+    msg = client_error_message(RuntimeError("Error code: 429 free-models-per-day"))
+    assert "免费模型额度" in msg
+    assert "free-models-per-day" not in msg

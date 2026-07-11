@@ -34,16 +34,19 @@ def score_case(case: dict, result: dict) -> dict:
     return s
 
 
-async def run_all(use_ragas: bool) -> None:
+async def run_all(use_ragas: bool, limit: int | None = None) -> None:
     from dotenv import load_dotenv
 
     load_dotenv()
     from policy_compass.app.main import GRAPH, app, lifespan  # 复用装配逻辑
 
     cases = json.loads(TESTSET.read_text(encoding="utf-8"))["cases"]
+    if limit:
+        cases = cases[:limit]
     rows, latencies = [], []
     async with lifespan(app):
         for case in cases:
+            print(f"[eval] {case['id']} {case['query']}")
             t0 = time.perf_counter()
             state = {"query": case["query"], "history": []}
             if case.get("city"):
@@ -87,5 +90,6 @@ def _write_report(rows, latencies, use_ragas) -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--ragas", action="store_true", help="附加 RAGAS 四指标（需真实 API）")
+    ap.add_argument("--limit", type=int, help="只跑前 N 条，用于快速冒烟")
     args = ap.parse_args()
-    asyncio.run(run_all(args.ragas))
+    asyncio.run(run_all(args.ragas, args.limit))

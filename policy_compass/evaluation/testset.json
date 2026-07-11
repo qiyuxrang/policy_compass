@@ -1,15 +1,242 @@
 {
   "cases": [
-    {"id": "qa-01", "type": "qa", "query": "测试市本科应届生生活补贴多少钱", "city": "测试市",
-     "expect_doc_no": "测人社发〔2026〕9号", "expect_answer_contains": ["15000"]},
-    {"id": "qa-02", "type": "qa", "query": "测试市硕士补贴标准", "city": "测试市",
-     "expect_doc_no": "测人社发〔2026〕9号", "expect_answer_contains": ["40000"]},
-    {"id": "temporal-01", "type": "temporal", "query": "测试市应届生补贴申请期限", "city": "测试市",
-     "forbidden_doc_no": "测人社发〔2025〕1号", "expect_answer_contains": ["两年"]},
-    {"id": "temporal-02", "type": "temporal", "query": "测试市本科补贴金额", "city": "测试市",
-     "forbidden_doc_no": "测人社发〔2025〕1号", "expect_answer_contains": ["15000"]},
-    {"id": "refusal-01", "type": "refusal", "query": "测试市个体工商户税收优惠政策", "city": "测试市"},
-    {"id": "compare-01", "type": "compare", "query": "测试市2025和2026补贴办法有什么变化", "city": "测试市",
-     "expect_answer_contains": ["10000", "15000"]}
+    {
+      "id": "qa-01",
+      "type": "qa",
+      "query": "西安高校毕业生个人社保补贴标准是多少",
+      "city": "西安",
+      "expect_doc_no": "市人社函〔2024〕29号",
+      "expect_answer_contains": ["400元", "200元"]
+    },
+    {
+      "id": "qa-02",
+      "type": "qa",
+      "query": "西安高校毕业生个人社保补贴能领多久",
+      "city": "西安",
+      "expect_doc_no": "市人社函〔2024〕29号",
+      "expect_answer_contains": ["2年"]
+    },
+    {
+      "id": "qa-03",
+      "type": "qa",
+      "query": "西安就业困难人员个人社保补贴标准",
+      "city": "西安",
+      "expect_doc_no": "市人社函〔2024〕29号",
+      "expect_answer_contains": ["300元", "200元"]
+    },
+    {
+      "id": "qa-04",
+      "type": "qa",
+      "query": "西安个人社保补贴在哪里申请",
+      "city": "西安",
+      "expect_doc_no": "市人社函〔2024〕29号",
+      "expect_answer_contains": ["西安市人力资源和社会保障局官网", "西安人社12333"]
+    },
+    {
+      "id": "qa-05",
+      "type": "qa",
+      "query": "西安2023年度灵活就业个人社保补贴申报时间",
+      "city": "西安",
+      "expect_doc_no": "市人社函〔2024〕29号",
+      "expect_answer_contains": ["2024年2月18日", "5月31日"]
+    },
+    {
+      "id": "qa-06",
+      "type": "qa",
+      "query": "西安个人社保补贴申请后多久初审复审",
+      "city": "西安",
+      "expect_doc_no": "市人社函〔2024〕29号",
+      "expect_answer_contains": ["5个工作日"]
+    },
+    {
+      "id": "qa-07",
+      "type": "qa",
+      "query": "西安一次性创业补贴多少钱",
+      "city": "西安",
+      "expect_doc_no": "市人社发〔2021〕24号",
+      "expect_answer_contains": ["5000元"]
+    },
+    {
+      "id": "qa-08",
+      "type": "qa",
+      "query": "西安一次性创业补贴谁可以申请",
+      "city": "西安",
+      "expect_doc_no": "市人社发〔2021〕24号",
+      "expect_answer_contains": ["毕业5年内高校毕业生", "正常经营6个月"]
+    },
+    {
+      "id": "qa-09",
+      "type": "qa",
+      "query": "西安一次性创业补贴需要哪些共性资料",
+      "city": "西安",
+      "expect_doc_no": "市人社发〔2021〕24号",
+      "expect_answer_contains": ["户口本", "身份证", "工商营业执照"]
+    },
+    {
+      "id": "qa-10",
+      "type": "qa",
+      "query": "西安高校毕业生申请一次性创业补贴需要额外提供什么",
+      "city": "西安",
+      "expect_doc_no": "市人社发〔2021〕24号",
+      "expect_answer_contains": ["毕业证"]
+    },
+    {
+      "id": "qa-11",
+      "type": "qa",
+      "query": "西安一次性创业补贴申领期限是多久",
+      "city": "西安",
+      "expect_doc_no": "市人社发〔2021〕24号",
+      "expect_answer_contains": ["2年", "24个月"]
+    },
+    {
+      "id": "qa-12",
+      "type": "qa",
+      "query": "西安一次性创业补贴可以重复享受吗",
+      "city": "西安",
+      "expect_doc_no": "市人社发〔2021〕24号",
+      "expect_answer_contains": ["不得重复享受", "只能申请一次"]
+    },
+    {
+      "id": "qa-13",
+      "type": "qa",
+      "query": "西安一次性创业补贴在哪里申报",
+      "city": "西安",
+      "expect_doc_no": "市人社发〔2021〕24号",
+      "expect_answer_contains": ["线上申报", "秦云就业"]
+    },
+    {
+      "id": "qa-14",
+      "type": "qa",
+      "query": "西安就业见习生活补贴标准是多少",
+      "city": "西安",
+      "expect_doc_no": "xahrss-627c9333f8fd1c0bdc971fa7",
+      "expect_answer_contains": ["1200元"]
+    },
+    {
+      "id": "qa-15",
+      "type": "qa",
+      "query": "西安就业见习人身意外伤害保险补贴是多少",
+      "city": "西安",
+      "expect_doc_no": "xahrss-627c9333f8fd1c0bdc971fa7",
+      "expect_answer_contains": ["25元"]
+    },
+    {
+      "id": "qa-16",
+      "type": "qa",
+      "query": "西安就业见习期限一般多久",
+      "city": "西安",
+      "expect_doc_no": "xahrss-627c9333f8fd1c0bdc971fa7",
+      "expect_answer_contains": ["3至12个月"]
+    },
+    {
+      "id": "qa-17",
+      "type": "qa",
+      "query": "西安见习生活补贴月出勤10到15个工作日怎么算",
+      "city": "西安",
+      "expect_doc_no": "xahrss-627c9333f8fd1c0bdc971fa7",
+      "expect_answer_contains": ["50%"]
+    },
+    {
+      "id": "qa-18",
+      "type": "qa",
+      "query": "西安见习人员月出勤不满10个工作日有补贴吗",
+      "city": "西安",
+      "expect_doc_no": "xahrss-627c9333f8fd1c0bdc971fa7",
+      "expect_answer_contains": ["不享受"]
+    },
+    {
+      "id": "qa-19",
+      "type": "qa",
+      "query": "西安就业见习人员申请需要提交什么材料",
+      "city": "西安",
+      "expect_doc_no": "xahrss-627c9333f8fd1c0bdc971fa7",
+      "expect_answer_contains": ["身份证复印件", "就业见习人员登记表"]
+    },
+    {
+      "id": "qa-20",
+      "type": "qa",
+      "query": "西安市级见习示范基地每年要提供多少见习岗位",
+      "city": "西安",
+      "expect_doc_no": "xahrss-627c9333f8fd1c0bdc971fa7",
+      "expect_answer_contains": ["不少于30个", "25%"]
+    },
+    {
+      "id": "qa-21",
+      "type": "qa",
+      "query": "西安企业招用高校毕业生社保补贴标准",
+      "city": "西安",
+      "expect_doc_no": "市人社函〔2020〕592号",
+      "expect_answer_contains": ["400元", "200元"]
+    },
+    {
+      "id": "qa-22",
+      "type": "qa",
+      "query": "西安企业招用高校毕业生社保补贴期限",
+      "city": "西安",
+      "expect_doc_no": "市人社函〔2020〕592号",
+      "expect_answer_contains": ["不超过1年"]
+    },
+    {
+      "id": "qa-23",
+      "type": "qa",
+      "query": "西安企业招用高校毕业生社保补贴对象",
+      "city": "西安",
+      "expect_doc_no": "市人社函〔2020〕592号",
+      "expect_answer_contains": ["毕业年度", "离校两年内"]
+    },
+    {
+      "id": "qa-24",
+      "type": "qa",
+      "query": "西安企业社保补贴网上申报路径",
+      "city": "西安",
+      "expect_doc_no": "市人社函〔2020〕592号",
+      "expect_answer_contains": ["网上申报", "网上大厅"]
+    },
+    {
+      "id": "qa-25",
+      "type": "qa",
+      "query": "西安企业社保补贴每年几月集中申报",
+      "city": "西安",
+      "expect_doc_no": "市人社函〔2020〕592号",
+      "expect_answer_contains": ["1—6月"]
+    },
+    {
+      "id": "qa-26",
+      "type": "qa",
+      "query": "西安一次性吸纳就业补贴是多少",
+      "city": "西安",
+      "expect_doc_no": "市政办发〔2022〕46号",
+      "expect_answer_contains": ["2000元"]
+    },
+    {
+      "id": "qa-27",
+      "type": "qa",
+      "query": "西安一次性扩岗补助是多少",
+      "city": "西安",
+      "expect_doc_no": "市政办发〔2022〕46号",
+      "expect_answer_contains": ["1500元"]
+    },
+    {
+      "id": "qa-28",
+      "type": "qa",
+      "query": "西安2022年就业见习人数目标是多少",
+      "city": "西安",
+      "expect_doc_no": "市政办发〔2022〕46号",
+      "expect_answer_contains": ["6400人"]
+    },
+    {
+      "id": "qa-29",
+      "type": "qa",
+      "query": "西安机关事业单位和社区基层见习岗位征集数量目标",
+      "city": "西安",
+      "expect_doc_no": "市政办发〔2022〕46号",
+      "expect_answer_contains": ["5000个"]
+    },
+    {
+      "id": "refusal-01",
+      "type": "refusal",
+      "query": "西安本科生买房契税优惠是多少",
+      "city": "西安"
+    }
   ]
 }
