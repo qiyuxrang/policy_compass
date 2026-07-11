@@ -787,7 +787,6 @@ function restoreHistory(record) {
   ui.answer.classList.remove("loading");
   ui.answer.innerHTML = formatAnswer(record.answer || "");
   ui.turn.classList.toggle("refusal", Boolean(record.refusal));
-  renderRetrieved(record.retrieved || [], ui);
   (record.citations || []).forEach((item) => ui.citations.appendChild(renderCitation(item)));
   scrollChat();
 }
@@ -898,6 +897,7 @@ function handle(ev, ui) {
     ui.answer.classList.remove("loading");
     ui.answer.innerHTML = formatAnswer(ev.content || "");
     ui.turn.classList.toggle("refusal", Boolean(ev.refusal));
+    hideRetrieved(ui);
     updateHistory(ui.historyId, {
       answer: ev.content || "",
       refusal: Boolean(ev.refusal),
@@ -950,6 +950,11 @@ function renderRetrieved(items, ui) {
 
   ui.retrieved.append(title, list);
   ui.retrieved.classList.add("visible");
+}
+
+function hideRetrieved(ui) {
+  ui.retrieved.innerHTML = "";
+  ui.retrieved.classList.remove("visible");
 }
 
 function renderCitation(item) {
