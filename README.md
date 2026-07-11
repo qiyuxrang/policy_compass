@@ -2,6 +2,8 @@
 
 时效感知的应届生政策问答 demo。当前语料包含 5 份西安市公开政策文件，支持混合检索、流式回答、引用原文、历史记录和轻量多轮追问。
 
+![政策罗盘回答界面](docs/images/policy-compass-answer.png)
+
 ## 配置
 
 复制 `.env.example` 为 `.env`，填入兼容 OpenAI 协议的模型服务：
