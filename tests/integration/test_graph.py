@@ -3,13 +3,9 @@
 
 import json
 
-import pytest
-
 from policy_compass.graph.build import build_graph
 from policy_compass.graph.nodes import _quote
 from policy_compass.models import Chunk
-
-pytestmark = pytest.mark.integration
 
 
 def _chunk(cid, text, validity="有效"):

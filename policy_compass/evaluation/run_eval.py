@@ -1,7 +1,4 @@
-"""端到端评测：跑标注集 → 专项指标（引用命中/时效/拒答）→ report.md。
-RAGAS 指标需要真实 API（faithfulness 等），装了 ragas 且带 --ragas 才跑。
-用法：python -m policy_compass.evaluation.run_eval [--ragas]
-"""
+"""端到端评测：跑标注集 → 专项指标（引用命中/时效/拒答）→ report.md。"""
 
 import argparse
 import asyncio
@@ -34,7 +31,38 @@ def score_case(case: dict, result: dict) -> dict:
     return s
 
 
-async def run_all(use_ragas: bool, limit: int | None = None) -> None:
+def percentile(values: list[float], p: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    index = round((len(ordered) - 1) * p)
+    return ordered[index]
+
+
+def metric_summary(rows: list[dict]) -> dict[str, tuple[int, int]]:
+    metrics = {
+        "case_pass": [],
+        "citation_hit": [],
+        "answer_match": [],
+        "no_forbidden": [],
+        "refusal_ok": [],
+    }
+    for row in rows:
+        case = row["case"]
+        score = row["score"]
+        metrics["case_pass"].append(score["passed"])
+        if case["type"] != "refusal" and case.get("expect_doc_no"):
+            metrics["citation_hit"].append(score["citation_hit"])
+        if case["type"] != "refusal" and case.get("expect_answer_contains"):
+            metrics["answer_match"].append(score["answer_match"])
+        if case.get("forbidden_doc_no"):
+            metrics["no_forbidden"].append(score["no_forbidden"])
+        if case["type"] == "refusal":
+            metrics["refusal_ok"].append(score["refusal_ok"])
+    return {name: (sum(values), len(values)) for name, values in metrics.items() if values}
+
+
+async def run_all(limit: int | None = None) -> None:
     from dotenv import load_dotenv
 
     load_dotenv()
@@ -52,17 +80,25 @@ async def run_all(use_ragas: bool, limit: int | None = None) -> None:
             if case.get("city"):
                 state["city"] = case["city"]
             out = await GRAPH["graph"].ainvoke(state)
-            latencies.append(time.perf_counter() - t0)
+            latency = time.perf_counter() - t0
+            latencies.append(latency)
             result = {
                 "final_answer": out.get("final_answer"),
                 "citations": [asdict(c) for c in out.get("citations", [])],
                 "refusal_reason": out.get("refusal_reason"),
             }
-            rows.append({"case": case, "result": result, "score": score_case(case, result)})
-    _write_report(rows, latencies, use_ragas)
+            rows.append(
+                {
+                    "case": case,
+                    "result": result,
+                    "score": score_case(case, result),
+                    "latency": latency,
+                }
+            )
+    _write_report(rows, latencies)
 
 
-def _write_report(rows, latencies, use_ragas) -> None:
+def _write_report(rows, latencies) -> None:
     by_type: dict[str, list] = {}
     for r in rows:
         by_type.setdefault(r["case"]["type"], []).append(r["score"]["passed"])
@@ -70,26 +106,59 @@ def _write_report(rows, latencies, use_ragas) -> None:
     gates = {"qa": "≥90%", "temporal": "5/5 一票否决", "refusal": "≥4/5", "compare": "参考"}
     for t, passed in by_type.items():
         lines.append(f"| {t} | {sum(passed)}/{len(passed)} | {gates.get(t, '-')} |")
-    p95 = statistics.quantiles(latencies, n=20)[18] if len(latencies) >= 2 else latencies[0]
-    lines.append(f"\nP95 延迟：{p95:.1f}s（达标线 ≤15s）\n")
+    lines.extend(
+        [
+            "\n## 指标总览\n",
+            "| 指标 | 结果 | 说明 |",
+            "|------|------|------|",
+        ]
+    )
+    labels = {
+        "case_pass": "用例通过率",
+        "citation_hit": "引用命中率",
+        "answer_match": "答案关键点命中率",
+        "no_forbidden": "禁用文档规避率",
+        "refusal_ok": "拒答准确率",
+    }
+    descriptions = {
+        "case_pass": "所有断言同时通过",
+        "citation_hit": "命中标注政策文号",
+        "answer_match": "覆盖标注关键词",
+        "no_forbidden": "未引用废止或禁用文件",
+        "refusal_ok": "依据不足时拒答",
+    }
+    for name, (passed, total) in metric_summary(rows).items():
+        lines.append(f"| {labels[name]} | {passed}/{total} | {descriptions[name]} |")
+
+    p50 = percentile(latencies, 0.50)
+    p95 = percentile(latencies, 0.95)
+    avg = statistics.mean(latencies) if latencies else 0.0
+    lines.extend(
+        [
+            "\n## 延迟\n",
+            "| 指标 | 秒 |",
+            "|------|----|",
+            f"| 平均 | {avg:.1f} |",
+            f"| P50 | {p50:.1f} |",
+            f"| P95 | {p95:.1f} |",
+            f"| 最大 | {max(latencies, default=0.0):.1f} |",
+            "\n达标线：P95 ≤15s。\n",
+        ]
+    )
     fails = [r for r in rows if not r["score"]["passed"]]
     if fails:
         lines.append("## 未通过用例\n")
         for r in fails:
             ans = repr(r["result"]["final_answer"])[:120]
-            lines.append(f"- **{r['case']['id']}**: {r['score']} → {ans}")
-    if use_ragas:
-        lines.append(
-            "\n## RAGAS\n（真实语料就位后填充：faithfulness/answer_relevancy/"
-            "context_precision/recall，见实施计划 Task 5.1 说明）"
-        )
+            lines.append(
+                f"- **{r['case']['id']}** ({r['latency']:.1f}s): {r['score']} → {ans}"
+            )
     REPORT.write_text("\n".join(lines), encoding="utf-8")
     print(f"[eval] 报告已写入 {REPORT}")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ragas", action="store_true", help="附加 RAGAS 四指标（需真实 API）")
     ap.add_argument("--limit", type=int, help="只跑前 N 条，用于快速冒烟")
     args = ap.parse_args()
-    asyncio.run(run_all(args.ragas, args.limit))
+    asyncio.run(run_all(args.limit))

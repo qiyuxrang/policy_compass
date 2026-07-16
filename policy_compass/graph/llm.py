@@ -46,6 +46,11 @@ class LLM:
         return None
 
     async def ainvoke_text(self, prompt: str, tags: list[str] | None = None) -> str:
-        # tags=["answer"] 的调用在 SSE 层逐 token 透传
-        resp = await self.chat.ainvoke([HumanMessage(content=prompt)], config={"tags": tags or []})
-        return resp.content
+        # tags=["answer"] 的调用会通过 LangGraph astream_events 逐 token 透传到 SSE。
+        chunks: list[str] = []
+        async for chunk in self.chat.astream(
+            [HumanMessage(content=prompt)], config={"tags": tags or []}
+        ):
+            if chunk.content:
+                chunks.append(chunk.content)
+        return "".join(chunks)

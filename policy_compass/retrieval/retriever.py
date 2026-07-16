@@ -33,5 +33,6 @@ class Retriever:
         by_id.update({c.chunk_id: c for c in dense})
         fused_ids = rrf([c.chunk_id for c in sparse], [c.chunk_id for c in dense])
         candidates = [by_id[i] for i in fused_ids][:RECALL_K]
-        final = await rerank_chunks(query, candidates, top_n=FINAL_K)
+        final, rerank_degraded = await rerank_chunks(query, candidates, top_n=FINAL_K)
+        degraded.extend(rerank_degraded)
         return final, degraded

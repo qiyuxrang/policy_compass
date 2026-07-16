@@ -6,4 +6,5 @@ data/chunks.jsonl
 volumes/
 .pytest_cache/
 .ruff_cache/
+.learnings/
 *.egg-info/
