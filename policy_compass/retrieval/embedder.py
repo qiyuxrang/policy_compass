@@ -17,6 +17,8 @@ async def embed_texts(texts: list[str], batch_size: int = 10) -> list[list[float
     """批量向量化。失败向上抛异常，由调用方决定降级；熔断计数在此维护。"""
     vecs: list[list[float]] = []
     for i in range(0, len(texts), batch_size):
+        if BREAKER.is_open:
+            raise RuntimeError("embedding circuit breaker is open")
         batch = texts[i : i + batch_size]
         for attempt in (1, 2):  # 重试 1 次
             try:
@@ -38,3 +40,7 @@ async def embed_texts(texts: list[str], batch_size: int = 10) -> list[list[float
 
 async def embed_query(text: str) -> list[float]:
     return (await embed_texts([text]))[0]
+
+
+async def close_client() -> None:
+    await CLIENT.aclose()

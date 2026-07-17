@@ -46,7 +46,36 @@ async def test_embed_failure_records_breaker(monkeypatch):
     assert embedder.BREAKER.is_open
 
 
-async def test_rerank_fallback_keeps_rrf_order_when_open():
+async def test_embed_open_breaker_skips_http(monkeypatch):
+    calls = 0
+
+    async def fake_post(url, **kw):
+        nonlocal calls
+        calls += 1
+        return FakeResp({"data": [{"embedding": [0.1]}]})
+
+    monkeypatch.setattr(embedder.CLIENT, "post", fake_post)
+    for _ in range(3):
+        embedder.BREAKER.record_failure()
+    with pytest.raises(RuntimeError, match="circuit breaker is open"):
+        await embedder.embed_texts(["x"])
+    assert calls == 0
+
+
+async def test_rerank_fallback_keeps_rrf_order_when_open(monkeypatch):
+    monkeypatch.setattr(
+        rr,
+        "_S",
+        type(
+            "Settings",
+            (),
+            {
+                "rerank_base_url": "https://rerank.test",
+                "rerank_api_key": "key",
+                "rerank_model": "model",
+            },
+        )(),
+    )
     for _ in range(3):
         rr.BREAKER.record_failure()
     chunks = [
@@ -61,5 +90,6 @@ async def test_rerank_fallback_keeps_rrf_order_when_open():
         )
         for i in range(3)
     ]
-    got = await rr.rerank_chunks("q", chunks, top_n=2)
+    got, degraded = await rr.rerank_chunks("q", chunks, top_n=2)
     assert [c.chunk_id for c in got] == ["c0", "c1"]  # 熔断 → 保持输入（RRF）序
+    assert degraded == [{"component": "rerank", "reason": "circuit_open"}]

@@ -11,11 +11,15 @@ CLIENT = httpx.AsyncClient(timeout=5.0, headers={"Authorization": f"Bearer {_S.r
 BREAKER = CircuitBreaker()
 
 
-async def rerank_chunks(query: str, chunks: list[Chunk], top_n: int = 5) -> list[Chunk]:
+async def rerank_chunks(
+    query: str, chunks: list[Chunk], top_n: int = 5
+) -> tuple[list[Chunk], list[dict]]:
     if not chunks:
-        return []
-    if BREAKER.is_open or not (_S.rerank_base_url and _S.rerank_api_key and _S.rerank_model):
-        return chunks[:top_n]
+        return [], []
+    if not (_S.rerank_base_url and _S.rerank_api_key and _S.rerank_model):
+        return chunks[:top_n], []
+    if BREAKER.is_open:
+        return chunks[:top_n], [{"component": "rerank", "reason": "circuit_open"}]
     try:
         resp = await CLIENT.post(
             f"{_S.rerank_base_url}/rerank",
@@ -34,7 +38,11 @@ async def rerank_chunks(query: str, chunks: list[Chunk], top_n: int = 5) -> list
             c = chunks[r["index"]]
             c.score = float(r["relevance_score"])
             out.append(c)
-        return out
+        return out, []
     except Exception:
         BREAKER.record_failure()
-        return chunks[:top_n]
+        return chunks[:top_n], [{"component": "rerank", "reason": "unavailable"}]
+
+
+async def close_client() -> None:
+    await CLIENT.aclose()

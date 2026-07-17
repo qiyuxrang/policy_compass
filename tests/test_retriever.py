@@ -32,7 +32,7 @@ def retriever(monkeypatch):
         return [_chunk("B-0"), _chunk("C-0")]
 
     async def fake_rerank(q, chunks, top_n=5):
-        return chunks[:top_n]
+        return chunks[:top_n], []
 
     monkeypatch.setattr("policy_compass.retrieval.retriever.embed_query", fake_embed)
     monkeypatch.setattr("policy_compass.retrieval.retriever.dense_search", fake_dense)
@@ -54,3 +54,12 @@ async def test_embed_down_degrades_to_bm25(retriever, monkeypatch):
     chunks, degraded = await retriever.retrieve("补贴")
     assert [c.chunk_id for c in chunks][:2] == ["A-0", "B-0"]
     assert degraded == [{"component": "embedding", "reason": "unavailable"}]
+
+
+async def test_rerank_failure_is_exposed(retriever, monkeypatch):
+    async def degraded_rerank(q, chunks, top_n=5):
+        return chunks[:top_n], [{"component": "rerank", "reason": "unavailable"}]
+
+    monkeypatch.setattr("policy_compass.retrieval.retriever.rerank_chunks", degraded_rerank)
+    _, degraded = await retriever.retrieve("补贴")
+    assert degraded == [{"component": "rerank", "reason": "unavailable"}]
