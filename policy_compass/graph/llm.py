@@ -1,6 +1,7 @@
 """LLM 封装：JSON 输出解析（剥代码块围栏）+ 失败重试 1 次。
 真实模型经 langchain_openai.ChatOpenAI；测试注入 FakeLLM。"""
 
+import asyncio
 import json
 import re
 
@@ -31,15 +32,47 @@ def parse_json_block(text: str):
         return None
 
 
+def _is_transient(exc: Exception) -> bool:
+    """DeepSeek v4 后端偶发 404、网络抖动等瞬时错误，重试即可消化；401 等不重试。"""
+    # openai.APIConnectionError / APITimeoutError 等连接级错误
+    from openai import APIConnectionError, APIStatusError
+
+    if isinstance(exc, APIConnectionError):
+        return True
+    if isinstance(exc, APIStatusError):
+        # 404 偶发、5xx 服务端错误重试；4xx 鉴权/请求格式错误不重试
+        return exc.status_code == 404 or exc.status_code >= 500
+    return False
+
+
 class LLM:
     """图节点使用的统一接口；测试用同接口的 FakeLLM 替换。"""
+
+    # DeepSeek v4 后端对短时连发请求偶发 404，退避需跨过其限速窗口（~2s）。
+    _max_retries = 3  # 瞬时错误最多重试次数（首次 + 重试 = _max_retries + 1 次调用）
+    _backoff = 2.0  # 重试退避秒数，跨过 DeepSeek 限速窗口
 
     def __init__(self, chat_model=None):
         self.chat = chat_model or make_chat_model()
 
+    async def _call_with_retry(self, coro_fn):
+        """对 LLM 调用包一层瞬时错误重试。404/连接错误退避重试，其他直接抛。"""
+        last_exc = None
+        for attempt in range(self._max_retries + 1):
+            try:
+                return await coro_fn()
+            except Exception as exc:
+                last_exc = exc
+                if not _is_transient(exc) or attempt == self._max_retries:
+                    raise
+                await asyncio.sleep(self._backoff)
+        raise last_exc  # 不可达，保持类型检查满意
+
     async def ainvoke_json(self, prompt: str) -> dict | None:
         for _ in range(2):  # 解析失败重试 1 次
-            resp = await self.chat.ainvoke([HumanMessage(content=prompt)])
+            resp = await self._call_with_retry(
+                lambda: self.chat.ainvoke([HumanMessage(content=prompt)])
+            )
             data = parse_json_block(resp.content)
             if isinstance(data, dict):
                 return data
@@ -48,9 +81,14 @@ class LLM:
     async def ainvoke_text(self, prompt: str, tags: list[str] | None = None) -> str:
         # tags=["answer"] 的调用会通过 LangGraph astream_events 逐 token 透传到 SSE。
         chunks: list[str] = []
-        async for chunk in self.chat.astream(
-            [HumanMessage(content=prompt)], config={"tags": tags or []}
-        ):
-            if chunk.content:
-                chunks.append(chunk.content)
+
+        async def stream_once():
+            chunks.clear()
+            async for chunk in self.chat.astream(
+                [HumanMessage(content=prompt)], config={"tags": tags or []}
+            ):
+                if chunk.content:
+                    chunks.append(chunk.content)
+
+        await self._call_with_retry(stream_once)
         return "".join(chunks)
