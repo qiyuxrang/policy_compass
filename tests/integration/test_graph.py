@@ -143,10 +143,10 @@ async def test_followup_retrieval_uses_previous_question():
     )
     graph = build_graph(SpyRetriever([GOOD]), llm)
     out = await graph.ainvoke(
-            {
-                "query": "申请条件呢",
-                "history": [{"query": "西安本科补贴多少", "answer": "本科补贴10000元 [1]"}],
-            }
+        {
+            "query": "申请条件呢",
+            "history": [{"query": "西安本科补贴多少", "answer": "本科补贴10000元 [1]"}],
+        }
     )
     assert out["city"] == "西安"
     assert out["final_answer"] == "申请条件见资料 [1]"
