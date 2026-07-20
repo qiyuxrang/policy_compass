@@ -79,7 +79,8 @@ def metric_summary(rows: list[dict]) -> dict[str, tuple[int, int]]:
     return {name: (sum(values), len(values)) for name, values in metrics.items() if values}
 
 
-async def run_all(limit: int | None = None) -> None:
+async def run_all(limit: int | None = None, case_gap: float = 2.0) -> None:
+    """跑评测集。case_gap 是用例间隔秒数，用于跨过 DeepSeek 短时连发 404 窗口。"""
     from dotenv import load_dotenv
 
     load_dotenv()
@@ -90,13 +91,32 @@ async def run_all(limit: int | None = None) -> None:
         cases = cases[:limit]
     rows, latencies = [], []
     async with lifespan(app):
-        for case in cases:
+        for i, case in enumerate(cases):
+            if i and case_gap > 0:
+                await asyncio.sleep(case_gap)
             print(f"[eval] {case['id']} {case['query']}")
             t0 = time.perf_counter()
             state = {"query": case["query"], "history": []}
             if case.get("city"):
                 state["city"] = case["city"]
-            out = await GRAPH["graph"].ainvoke(state)
+            # 用例级重试：DeepSeek 偶发 404 时退避重跑整条，不让整批评测中断
+            out, last_exc = None, None
+            for attempt in range(4):
+                try:
+                    out = await GRAPH["graph"].ainvoke(state)
+                    last_exc = None
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    msg = str(exc).lower()
+                    transient = "404" in msg or "connection" in msg or "timeout" in msg
+                    if not transient or attempt == 3:
+                        raise
+                    wait = 2.0 * (attempt + 1)
+                    print(f"  [retry {attempt + 1}] {type(exc).__name__}: 等待 {wait:.0f}s 后重试")
+                    await asyncio.sleep(wait)
+            if last_exc is not None:
+                raise last_exc
             latency = time.perf_counter() - t0
             latencies.append(latency)
             result = {
@@ -112,6 +132,7 @@ async def run_all(limit: int | None = None) -> None:
                     "latency": latency,
                 }
             )
+            print(f"  -> {'PASS' if rows[-1]['score']['passed'] else 'FAIL'} {latency:.1f}s")
     _write_report(rows, latencies)
 
 
@@ -167,9 +188,7 @@ def _write_report(rows, latencies) -> None:
         lines.append("## 未通过用例\n")
         for r in fails:
             ans = repr(r["result"]["final_answer"])[:120]
-            lines.append(
-                f"- **{r['case']['id']}** ({r['latency']:.1f}s): {r['score']} → {ans}"
-            )
+            lines.append(f"- **{r['case']['id']}** ({r['latency']:.1f}s): {r['score']} → {ans}")
     REPORT.write_text("\n".join(lines), encoding="utf-8")
     print(f"[eval] 报告已写入 {REPORT}")
 
