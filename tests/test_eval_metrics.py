@@ -29,6 +29,28 @@ def test_refusal_case_requires_refusal():
     assert score_case(case, ok)["passed"] and not score_case(case, bad)["passed"]
 
 
+def test_compare_requires_both_versions():
+    case = {
+        "type": "compare",
+        "expect_doc_no": "NEW",
+        "forbidden_doc_no": "OLD",
+        "expect_answer_contains": ["300元", "400元"],
+    }
+    both = {
+        "final_answer": "旧版300元，新版400元 [1][2]",
+        "citations": [{"doc_no": "NEW"}, {"doc_no": "OLD"}],
+        "refusal_reason": None,
+    }
+    one = {
+        "final_answer": "400元 [1]",
+        "citations": [{"doc_no": "NEW"}],
+        "refusal_reason": None,
+    }
+    assert score_case(case, both)["passed"]
+    s = score_case(case, one)
+    assert not s["passed"] and not s["citation_hit"]
+
+
 def test_metric_summary_counts_applicable_metrics():
     rows = [
         {

@@ -13,14 +13,28 @@ REPORT = Path(__file__).parent / "report.md"
 
 
 def score_case(case: dict, result: dict) -> dict:
-    """单例打分。result 需含 final_answer/citations(list[dict])/refusal_reason。"""
+    """单例打分。result 需含 final_answer/citations(list[dict])/refusal_reason。
+
+    类型语义：
+    - qa：命中现行文号、覆盖关键点、不引用禁用文件
+    - temporal：普通问答不得引用废止文件（一票否决），且必须引用现行文件
+    - compare：版本对比必须同时引用新旧两版，旧版不计为禁用
+    - refusal：依据不足时拒答
+    """
     answer = result.get("final_answer") or ""
     cited = {c["doc_no"] for c in result.get("citations", [])}
     refused = bool(result.get("refusal_reason"))
+    ctype = case["type"]
     s = {"citation_hit": True, "answer_match": True, "no_forbidden": True, "refusal_ok": True}
-    if case["type"] == "refusal":
+    if ctype == "refusal":
         s["refusal_ok"] = refused
-    else:
+    elif ctype == "compare":
+        # 对比路径必须引用新旧两版；旧版不作为禁用项
+        expect = {case["expect_doc_no"], case["forbidden_doc_no"]}
+        s["citation_hit"] = expect.issubset(cited)
+        if case.get("expect_answer_contains"):
+            s["answer_match"] = all(k in answer for k in case["expect_answer_contains"])
+    else:  # qa、temporal
         if case.get("expect_doc_no"):
             s["citation_hit"] = case["expect_doc_no"] in cited
         if case.get("forbidden_doc_no"):
@@ -51,11 +65,14 @@ def metric_summary(rows: list[dict]) -> dict[str, tuple[int, int]]:
         case = row["case"]
         score = row["score"]
         metrics["case_pass"].append(score["passed"])
-        if case["type"] != "refusal" and case.get("expect_doc_no"):
+        if case["type"] in ("qa", "temporal") and case.get("expect_doc_no"):
+            metrics["citation_hit"].append(score["citation_hit"])
+        if case["type"] == "compare":
             metrics["citation_hit"].append(score["citation_hit"])
         if case["type"] != "refusal" and case.get("expect_answer_contains"):
             metrics["answer_match"].append(score["answer_match"])
-        if case.get("forbidden_doc_no"):
+        # compare 允许引用旧版做对比，no_forbidden 仅对 qa/temporal 统计
+        if case["type"] in ("qa", "temporal") and case.get("forbidden_doc_no"):
             metrics["no_forbidden"].append(score["no_forbidden"])
         if case["type"] == "refusal":
             metrics["refusal_ok"].append(score["refusal_ok"])
@@ -103,7 +120,7 @@ def _write_report(rows, latencies) -> None:
     for r in rows:
         by_type.setdefault(r["case"]["type"], []).append(r["score"]["passed"])
     lines = ["# 评测报告\n", "| 类型 | 通过 | 达标线 |", "|------|------|--------|"]
-    gates = {"qa": "≥90%", "temporal": "5/5 一票否决", "refusal": "≥4/5", "compare": "参考"}
+    gates = {"qa": "≥90%", "temporal": "全通过 一票否决", "refusal": "≥4/5", "compare": "参考"}
     for t, passed in by_type.items():
         lines.append(f"| {t} | {sum(passed)}/{len(passed)} | {gates.get(t, '-')} |")
     lines.extend(

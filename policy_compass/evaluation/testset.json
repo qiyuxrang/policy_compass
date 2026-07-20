@@ -237,6 +237,33 @@
       "type": "refusal",
       "query": "西安本科生买房契税优惠是多少",
       "city": "西安"
+    },
+    {
+      "id": "temporal-01",
+      "type": "temporal",
+      "query": "西安高校毕业生个人社保补贴标准是多少",
+      "city": "西安",
+      "expect_doc_no": "市人社函〔2024〕29号",
+      "forbidden_doc_no": "市人社函〔2022〕15号",
+      "expect_answer_contains": ["400元"]
+    },
+    {
+      "id": "temporal-02",
+      "type": "temporal",
+      "query": "西安高校毕业生个人社保补贴能领多久",
+      "city": "西安",
+      "expect_doc_no": "市人社函〔2024〕29号",
+      "forbidden_doc_no": "市人社函〔2022〕15号",
+      "expect_answer_contains": ["2年"]
+    },
+    {
+      "id": "compare-01",
+      "type": "compare",
+      "query": "西安高校毕业生个人社保补贴标准2024年和旧版相比有什么变化",
+      "city": "西安",
+      "expect_doc_no": "市人社函〔2024〕29号",
+      "forbidden_doc_no": "市人社函〔2022〕15号",
+      "expect_answer_contains": ["300元", "400元"]
     }
   ]
 }
