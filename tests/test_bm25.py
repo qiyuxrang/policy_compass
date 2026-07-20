@@ -43,3 +43,11 @@ def test_city_filter():
     r = BM25Retriever(CHUNKS)
     ids = [c.chunk_id for c in r.search("晴朗", city="测试市", top_k=5)]
     assert "C-0" not in ids
+
+
+def test_filtered_subset_is_cached():
+    r = BM25Retriever(CHUNKS)
+    r.search("生活补贴", city="测试市", top_k=5)
+    first = r._subset_cache[("测试市", False)][1]
+    r.search("一次补贴", city="测试市", top_k=5)
+    assert r._subset_cache[("测试市", False)][1] is first

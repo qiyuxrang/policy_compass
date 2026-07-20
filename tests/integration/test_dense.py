@@ -4,7 +4,7 @@ import pytest
 
 from policy_compass.ingest.indexer import ensure_collection, get_milvus, upsert_doc
 from policy_compass.models import Chunk
-from policy_compass.retrieval.dense import dense_search
+from policy_compass.retrieval.dense import _build_expr, dense_search
 
 pytestmark = pytest.mark.integration
 
@@ -33,3 +33,9 @@ async def test_upsert_and_filtered_search(tmp_path, monkeypatch):
     got = await dense_search(client, vec_a, city="测试市", top_k=5)
     ids = [c.chunk_id for c in got]
     assert "A-0" in ids and "B-0" not in ids  # 废止被过滤下推排除
+
+
+def test_city_filter_rejects_expr_injection():
+    expr = _build_expr('测试市" or validity == "废止', include_expired=False)
+    assert 'or validity == "废止' not in expr
+    assert 'city == "__invalid_city__"' in expr

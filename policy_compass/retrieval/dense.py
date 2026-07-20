@@ -2,6 +2,7 @@
 pymilvus 同步客户端以 asyncio.to_thread 包装（若所装版本含 AsyncMilvusClient 可替换）。"""
 
 import asyncio
+import re
 
 from policy_compass.config import get_settings
 from policy_compass.models import Chunk
@@ -17,12 +18,20 @@ _FIELDS = [
     "source_url",
     "chunk_index",
 ]
+_SAFE_CITY = re.compile(r"^[\w\u4e00-\u9fff·（）() -]{1,20}$")
+_INVALID_CITY_SENTINEL = "__invalid_city__"
+
+
+def _safe_city(city: str) -> str:
+    if _SAFE_CITY.fullmatch(city):
+        return city
+    return _INVALID_CITY_SENTINEL
 
 
 def _build_expr(city: str | None, include_expired: bool) -> str:
     conds = []
     if city:
-        conds.append(f'city == "{city}"')
+        conds.append(f'city == "{_safe_city(city)}"')
     if not include_expired:
         conds.append('validity == "有效"')
     return " and ".join(conds)

@@ -1,3 +1,6 @@
+import asyncio
+import time
+
 import pytest
 
 from policy_compass.models import Chunk
@@ -63,3 +66,31 @@ async def test_rerank_failure_is_exposed(retriever, monkeypatch):
     monkeypatch.setattr("policy_compass.retrieval.retriever.rerank_chunks", degraded_rerank)
     _, degraded = await retriever.retrieve("补贴")
     assert degraded == [{"component": "rerank", "reason": "unavailable"}]
+
+
+async def test_sparse_and_dense_recall_run_concurrently(monkeypatch):
+    class SlowBM25:
+        def search(self, query, city=None, include_expired=False, top_k=20):
+            time.sleep(0.15)
+            return [_chunk("A-0")]
+
+    async def slow_embed(q):
+        await asyncio.sleep(0.15)
+        return [0.0] * 4
+
+    async def fake_dense(client, vec, **kw):
+        return [_chunk("B-0")]
+
+    async def fake_rerank(q, chunks, top_n=5):
+        return chunks[:top_n], []
+
+    monkeypatch.setattr("policy_compass.retrieval.retriever.embed_query", slow_embed)
+    monkeypatch.setattr("policy_compass.retrieval.retriever.dense_search", fake_dense)
+    monkeypatch.setattr("policy_compass.retrieval.retriever.rerank_chunks", fake_rerank)
+
+    started = time.perf_counter()
+    chunks, degraded = await Retriever(bm25=SlowBM25(), milvus=object()).retrieve("补贴")
+
+    assert time.perf_counter() - started < 0.25
+    assert {c.chunk_id for c in chunks} == {"A-0", "B-0"}
+    assert degraded == []
