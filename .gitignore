@@ -7,4 +7,5 @@ volumes/
 .pytest_cache/
 .ruff_cache/
 .learnings/
+.agentdocs/
 *.egg-info/
