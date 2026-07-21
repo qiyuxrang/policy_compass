@@ -5,10 +5,16 @@ import asyncio
 import json
 import re
 
+import httpx
 from langchain_core.messages import HumanMessage
 from langchain_openai import ChatOpenAI
 
 from policy_compass.config import get_settings
+
+# LLM 走 DeepSeek 实例化的 httpx 客户端，显式 trust_env=False：忽略本机
+# HTTP_PROXY/HTTPS_PROXY，直连 DeepSeek。代理转发会偶发 404，且境内外均无需代理。
+_NO_PROXY_ASYNC = httpx.AsyncClient(trust_env=False, timeout=30)
+_NO_PROXY_SYNC = httpx.Client(trust_env=False, timeout=30)
 
 
 def make_chat_model() -> ChatOpenAI:
@@ -19,6 +25,8 @@ def make_chat_model() -> ChatOpenAI:
         api_key=s.llm_api_key,
         temperature=0.1,
         timeout=30,
+        http_async_client=_NO_PROXY_ASYNC,
+        http_client=_NO_PROXY_SYNC,
     )
 
 
