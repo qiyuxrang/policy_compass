@@ -10,13 +10,19 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import sys
 import time
 from dataclasses import asdict
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
-from policy_compass.evaluation.run_eval import score_case
+# 项目未安装为包，需把项目根加入 sys.path 才能 import policy_compass
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from policy_compass.evaluation.run_eval import score_case  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTSET = ROOT / "policy_compass" / "evaluation" / "testset.json"
@@ -28,7 +34,18 @@ async def run_case(graph, case: dict) -> dict:
     if case.get("city"):
         state["city"] = case["city"]
     t0 = time.perf_counter()
-    out = await graph.ainvoke(state)
+    # 与 run_eval 一致：DeepSeek 偶发 404 时退避重跑整条，避免误判为答案质量失败
+    out = None
+    for attempt in range(4):
+        try:
+            out = await graph.ainvoke(state)
+            break
+        except Exception as exc:
+            msg = str(exc).lower()
+            transient = "404" in msg or "connection" in msg or "timeout" in msg
+            if not transient or attempt == 3:
+                raise
+            await asyncio.sleep(2.0 * (attempt + 1))
     latency = time.perf_counter() - t0
     result = {
         "final_answer": out.get("final_answer"),
@@ -42,7 +59,16 @@ async def run_case(graph, case: dict) -> dict:
 
 
 async def main(ids: list[str], rounds: int, gap: float) -> None:
-    load_dotenv(ROOT / ".env")
+    import os
+
+    # 用 dotenv_values 显式覆盖：保证 .env 的 NO_PROXY 写入进程 env（默认 load_dotenv 不覆盖系统值）
+    for _k, _v in dotenv_values(ROOT / ".env").items():
+        if _v is not None:
+            os.environ[_k] = _v
+
+    from policy_compass.config import ensure_direct_llm
+
+    ensure_direct_llm()
     from policy_compass.app.main import GRAPH, app, lifespan
 
     cases = {

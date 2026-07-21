@@ -84,6 +84,9 @@ async def run_all(limit: int | None = None, case_gap: float = 2.0) -> None:
     from dotenv import load_dotenv
 
     load_dotenv()
+    from policy_compass.config import ensure_direct_llm
+
+    ensure_direct_llm()
     from policy_compass.app.main import GRAPH, app, lifespan  # 复用装配逻辑
 
     cases = json.loads(TESTSET.read_text(encoding="utf-8"))["cases"]

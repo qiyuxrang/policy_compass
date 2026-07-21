@@ -110,6 +110,9 @@ def client_error_message(exc: Exception) -> str:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     load_dotenv()
+    from policy_compass.config import ensure_direct_llm
+
+    ensure_direct_llm()
     from policy_compass.graph.build import build_graph
     from policy_compass.graph.llm import LLM
     from policy_compass.ingest.indexer import get_milvus, load_chunks

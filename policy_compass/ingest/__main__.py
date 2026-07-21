@@ -59,6 +59,9 @@ async def run_ingest(args) -> None:
 
 def main() -> None:
     load_dotenv()
+    from policy_compass.config import ensure_direct_llm
+
+    ensure_direct_llm()
 
     ap = argparse.ArgumentParser()
     g = ap.add_mutually_exclusive_group(required=True)

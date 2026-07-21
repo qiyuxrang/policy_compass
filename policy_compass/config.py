@@ -32,3 +32,26 @@ class Settings:
 
 def get_settings() -> Settings:
     return Settings()
+
+
+def ensure_direct_llm() -> None:
+    """让 LLM 域名绕过本机代理直连。
+
+    DeepSeek 境内可直连，经本机代理（HTTP_PROXY/HTTPS_PROXY）转发会偶发 404。
+    dotenv 默认不覆盖进程已存在的 NO_PROXY，这里主动把 LLM 域名并入进程
+    NO_PROXY/no_proxy，保证不论系统代理如何设置都能直连。在 load_dotenv 之后调用。
+    """
+    import os
+    from urllib.parse import urlparse
+
+    base = os.getenv("OPENAI_BASE_URL", "")
+    host = urlparse(base).hostname
+    if not host:
+        return
+    extra = {host, *(os.getenv(k, "") for k in ("no_proxy", "NO_PROXY"))}
+    merged = ",".join(
+        h for h in {hh.strip().lower() for v in extra for hh in v.split(",") if hh.strip()}
+    )
+    # 同时设大小写两个变量，httpx/no_proxy 检测两种写法
+    os.environ["no_proxy"] = merged
+    os.environ["NO_PROXY"] = merged
