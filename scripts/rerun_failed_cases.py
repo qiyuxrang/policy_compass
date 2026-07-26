@@ -15,8 +15,6 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
-from dotenv import dotenv_values
-
 # 项目未安装为包，需把项目根加入 sys.path 才能 import policy_compass
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
@@ -59,15 +57,9 @@ async def run_case(graph, case: dict) -> dict:
 
 
 async def main(ids: list[str], rounds: int, gap: float) -> None:
-    import os
+    from policy_compass.config import ensure_direct_llm, load_env
 
-    # 用 dotenv_values 显式覆盖：保证 .env 的 NO_PROXY 写入进程 env（默认 load_dotenv 不覆盖系统值）
-    for _k, _v in dotenv_values(ROOT / ".env").items():
-        if _v is not None:
-            os.environ[_k] = _v
-
-    from policy_compass.config import ensure_direct_llm
-
+    load_env(ROOT / ".env")
     ensure_direct_llm()
     from policy_compass.app.main import GRAPH, app, lifespan
 

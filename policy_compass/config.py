@@ -1,7 +1,8 @@
-"""环境配置：所有外部服务地址、密钥、模型名集中于此，入口处先 load_dotenv。"""
+"""环境配置：所有外部服务地址、密钥、模型名集中于此，入口处先 load_env。"""
 
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,23 @@ class Settings:
 
 def get_settings() -> Settings:
     return Settings()
+
+
+def load_env(path: str | Path = ".env") -> None:
+    """读取 .env 并**覆盖**进程同名变量；文件不存在则跳过（容器走 env_file 注入）。
+
+    默认 load_dotenv 不覆盖已存在的进程变量：终端里残留的 OPENAI_BASE_URL
+    等旧值会悄悄压过 .env，曾导致整批评测打向错误 endpoint 连发 404。
+    项目的服务指向以 .env 为唯一事实，所以这里显式 override。
+    """
+    from dotenv import dotenv_values
+
+    path = Path(path)
+    if not path.is_file():
+        return
+    for key, value in dotenv_values(path).items():
+        if value is not None:
+            os.environ[key] = value
 
 
 def ensure_direct_llm() -> None:

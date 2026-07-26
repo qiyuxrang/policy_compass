@@ -160,11 +160,9 @@ async def _run_graph_traced(graph, state: dict) -> tuple[dict, list[dict]]:
 
 async def run_all(limit: int | None = None, case_gap: float = 2.0) -> None:
     """跑评测集。case_gap 是用例间隔秒数，用于跨过 DeepSeek 短时连发 404 窗口。"""
-    from dotenv import load_dotenv
+    from policy_compass.config import ensure_direct_llm, load_env
 
-    load_dotenv()
-    from policy_compass.config import ensure_direct_llm
-
+    load_env()
     ensure_direct_llm()
     from policy_compass.app.main import GRAPH, app, lifespan  # 复用装配逻辑
 

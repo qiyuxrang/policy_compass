@@ -5,8 +5,6 @@ import argparse
 import asyncio
 from pathlib import Path
 
-from dotenv import load_dotenv
-
 
 async def ingest_targets(
     targets,
@@ -58,9 +56,9 @@ async def run_ingest(args) -> None:
 
 
 def main() -> None:
-    load_dotenv()
-    from policy_compass.config import ensure_direct_llm
+    from policy_compass.config import ensure_direct_llm, load_env
 
+    load_env()
     ensure_direct_llm()
 
     ap = argparse.ArgumentParser()
