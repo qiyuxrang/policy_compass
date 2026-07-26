@@ -65,18 +65,41 @@ def metric_summary(rows: list[dict]) -> dict[str, tuple[int, int]]:
         case = row["case"]
         score = row["score"]
         metrics["case_pass"].append(score["passed"])
-        if case["type"] in ("qa", "temporal") and case.get("expect_doc_no"):
+        if case["type"] in ("qa", "temporal", "followup") and case.get("expect_doc_no"):
             metrics["citation_hit"].append(score["citation_hit"])
         if case["type"] == "compare":
             metrics["citation_hit"].append(score["citation_hit"])
         if case["type"] != "refusal" and case.get("expect_answer_contains"):
             metrics["answer_match"].append(score["answer_match"])
         # compare 允许引用旧版做对比，no_forbidden 仅对 qa/temporal 统计
-        if case["type"] in ("qa", "temporal") and case.get("forbidden_doc_no"):
+        if case["type"] in ("qa", "temporal", "followup") and case.get("forbidden_doc_no"):
             metrics["no_forbidden"].append(score["no_forbidden"])
         if case["type"] == "refusal":
             metrics["refusal_ok"].append(score["refusal_ok"])
     return {name: (sum(values), len(values)) for name, values in metrics.items() if values}
+
+
+def gate_failures(rows: list[dict], latencies: list[float]) -> list[str]:
+    by_type = {
+        kind: [r["score"]["passed"] for r in rows if r["case"]["type"] == kind]
+        for kind in ("qa", "temporal", "refusal", "followup")
+    }
+    failures = []
+    qa = by_type["qa"]
+    if not qa or sum(qa) / len(qa) < 0.9:
+        failures.append("qa < 90%")
+    temporal = by_type["temporal"]
+    if len(temporal) < 5 or not all(temporal):
+        failures.append("temporal 未达到 5/5")
+    refusal = by_type["refusal"]
+    if len(refusal) < 5 or sum(refusal) < 4:
+        failures.append("refusal 未达到 4/5")
+    followup = by_type["followup"]
+    if len(followup) < 5 or not all(followup):
+        failures.append("followup 未达到 5/5")
+    if percentile(latencies, 0.95) > 15:
+        failures.append("P95 > 15s")
+    return failures
 
 
 async def run_all(limit: int | None = None, case_gap: float = 2.0) -> None:
@@ -99,7 +122,7 @@ async def run_all(limit: int | None = None, case_gap: float = 2.0) -> None:
                 await asyncio.sleep(case_gap)
             print(f"[eval] {case['id']} {case['query']}")
             t0 = time.perf_counter()
-            state = {"query": case["query"], "history": []}
+            state = {"query": case["query"], "history": case.get("history", [])}
             if case.get("city"):
                 state["city"] = case["city"]
             # 用例级重试：DeepSeek 偶发 404 时退避重跑整条，不让整批评测中断
@@ -137,6 +160,8 @@ async def run_all(limit: int | None = None, case_gap: float = 2.0) -> None:
             )
             print(f"  -> {'PASS' if rows[-1]['score']['passed'] else 'FAIL'} {latency:.1f}s")
     _write_report(rows, latencies)
+    if limit is None and (failures := gate_failures(rows, latencies)):
+        raise SystemExit("评测未达标: " + "; ".join(failures))
 
 
 def _write_report(rows, latencies) -> None:
@@ -144,7 +169,13 @@ def _write_report(rows, latencies) -> None:
     for r in rows:
         by_type.setdefault(r["case"]["type"], []).append(r["score"]["passed"])
     lines = ["# 评测报告\n", "| 类型 | 通过 | 达标线 |", "|------|------|--------|"]
-    gates = {"qa": "≥90%", "temporal": "全通过 一票否决", "refusal": "≥4/5", "compare": "参考"}
+    gates = {
+        "qa": "≥90%",
+        "temporal": "全通过 一票否决",
+        "refusal": "≥4/5",
+        "followup": "全通过",
+        "compare": "参考",
+    }
     for t, passed in by_type.items():
         lines.append(f"| {t} | {sum(passed)}/{len(passed)} | {gates.get(t, '-')} |")
     lines.extend(

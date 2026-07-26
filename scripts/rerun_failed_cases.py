@@ -30,7 +30,7 @@ DEFAULT_IDS = ["qa-08", "qa-17", "qa-24", "compare-01"]
 
 
 async def run_case(graph, case: dict) -> dict:
-    state = {"query": case["query"], "history": []}
+    state = {"query": case["query"], "history": case.get("history", [])}
     if case.get("city"):
         state["city"] = case["city"]
     t0 = time.perf_counter()

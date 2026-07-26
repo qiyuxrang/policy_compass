@@ -1,4 +1,4 @@
-from policy_compass.evaluation.run_eval import metric_summary, percentile, score_case
+from policy_compass.evaluation.run_eval import gate_failures, metric_summary, percentile, score_case
 
 
 def test_qa_citation_hit():
@@ -27,6 +27,20 @@ def test_refusal_case_requires_refusal():
     ok = {"final_answer": "没有足够依据", "citations": [], "refusal_reason": "依据不足"}
     bad = {"final_answer": "随便答", "citations": [], "refusal_reason": None}
     assert score_case(case, ok)["passed"] and not score_case(case, bad)["passed"]
+
+
+def test_followup_scores_like_qa():
+    case = {
+        "type": "followup",
+        "expect_doc_no": "A",
+        "expect_answer_contains": ["秦云就业"],
+    }
+    result = {
+        "final_answer": "通过秦云就业申请 [1]",
+        "citations": [{"doc_no": "A"}],
+        "refusal_reason": None,
+    }
+    assert score_case(case, result)["passed"]
 
 
 def test_compare_requires_both_versions():
@@ -85,3 +99,22 @@ def test_metric_summary_counts_applicable_metrics():
 def test_percentile_uses_nearest_rank():
     assert percentile([1.0, 2.0, 3.0], 0.5) == 2.0
     assert percentile([1.0, 2.0, 3.0], 0.95) == 3.0
+
+
+def test_gate_failures_enforces_quality_and_coverage():
+    rows = []
+    for kind, count in (("qa", 10), ("temporal", 5), ("followup", 5), ("refusal", 5)):
+        rows.extend({"case": {"type": kind}, "score": {"passed": True}} for _ in range(count))
+    assert gate_failures(rows, [1.0, 15.0]) == []
+
+    next(r for r in rows if r["case"]["type"] == "followup")["score"]["passed"] = False
+    assert "followup 未达到 5/5" in gate_failures(rows, [1.0])
+    next(r for r in rows if r["case"]["type"] == "followup")["score"]["passed"] = True
+
+    rows[0]["score"]["passed"] = False
+    rows[1]["score"]["passed"] = False
+    assert gate_failures(rows[:-1], [16.0]) == [
+        "qa < 90%",
+        "refusal 未达到 4/5",
+        "P95 > 15s",
+    ]
