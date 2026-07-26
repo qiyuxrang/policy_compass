@@ -87,7 +87,7 @@ class LLM:
         return None
 
     async def ainvoke_text(self, prompt: str, tags: list[str] | None = None) -> str:
-        # tags=["answer"] 的调用会通过 LangGraph astream_events 逐 token 透传到 SSE。
+        # 模型 chunk 先在服务端收齐；图校验通过后再向客户端发送完整答案。
         chunks: list[str] = []
 
         async def stream_once():

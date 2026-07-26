@@ -117,8 +117,10 @@ def test_chat_streams_full_protocol_order(client):
 
     evs = _sse_lines(resp)
     types = _types(evs)
-    # node(retrieve start/end) → retrieved(无 chunk 故省略) → token* → citations → trace → final
+    # node(retrieve start/end) → answer → citations → trace → final
     assert "node" in types
+    answers = [e for e in evs if e["type"] == "answer"]
+    assert answers == [{"type": "answer", "content": "本科补贴10000元 [1]"}]
     assert types[-2] == "trace"
     assert types[-1] == "final"
     final = evs[-1]
@@ -127,9 +129,7 @@ def test_chat_streams_full_protocol_order(client):
     # citations 事件携带 Chunk 序列化结果
     cites = [e for e in evs if e["type"] == "citations"]
     assert cites and cites[0]["items"][0]["doc_no"] == "A"
-    # token 由 verified_answer_events 切片还原答案
-    tokens = [e["content"] for e in evs if e["type"] == "token"]
-    assert "".join(tokens) == "本科补贴10000元 [1]"
+    assert "token" not in types
 
 
 def test_chat_retrieved_event_grouped_into_items(client):
@@ -248,6 +248,16 @@ def test_chat_state_carries_city_when_provided(client):
     client.post("/api/chat", json={"query": "本科补贴", "city": "西安", "history": []})
     assert captured["state"]["query"] == "本科补贴"
     assert captured["state"]["city"] == "西安"
+
+
+def test_chat_state_carries_recent_history(client):
+    graph = FakeGraph([])
+    app_module.GRAPH["graph"] = graph
+    history = [{"query": f"问题{i}", "answer": f"回答{i}"} for i in range(5)]
+
+    client.post("/api/chat", json={"query": "申请条件呢", "history": history})
+
+    assert graph.received_state["history"] == history[-4:]
 
 
 def test_corpus_returns_metadata_rows(client):

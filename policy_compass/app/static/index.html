@@ -409,6 +409,14 @@
     margin: 0;
   }
 
+  .cite-ref {
+    color: var(--accent-strong);
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .cite-ref:hover { text-decoration: underline; }
+
   .bubble.loading {
     color: var(--muted);
   }
@@ -482,6 +490,10 @@
     font-size: 12px;
     line-height: 1.6;
   }
+
+  .trace-summary summary { cursor: pointer; }
+
+  .trace-detail { margin-top: 6px; }
 
   .notices {
     display: grid;
@@ -756,18 +768,19 @@
 </main>
 
 <script src="/stream.js"></script>
+<script src="/answer.js"></script>
 <script>
 const NODE_LABELS = {
-  route: "意图路由",
-  retrieve: "混合检索",
-  grade: "相关性评分",
-  rewrite: "查询改写",
+  route: "理解问题",
+  retrieve: "检索政策",
+  grade: "筛选依据",
+  rewrite: "扩大检索",
   generate: "生成回答",
-  verify: "答案校验",
+  verify: "核对依据",
   clarify: "需要澄清",
-  chitchat: "闲聊拦截",
+  chitchat: "识别问题",
   refuse: "拒答",
-  degrade: "降级输出",
+  degrade: "安全降级",
 };
 
 const NODE_HINTS = {
@@ -775,7 +788,7 @@ const NODE_HINTS = {
   retrieve: "正在检索相关政策条文",
   grade: "正在筛选最相关依据",
   rewrite: "正在改写查询再检索",
-  generate: "正在组织流式回答",
+  generate: "正在生成回答",
   verify: "正在校验答案与引用",
   clarify: "正在生成澄清问题",
   chitchat: "正在识别闲聊请求",
@@ -1006,7 +1019,7 @@ function restoreHistory(record) {
   addMessage("user", record.query);
   const ui = addAssistantTurn();
   ui.answer.classList.remove("loading");
-  ui.answer.innerHTML = formatAnswer(record.answer || "");
+  ui.answer.innerHTML = PolicyCompassAnswer.formatAnswer(record.answer || "");
   ui.turn.classList.toggle("refusal", Boolean(record.refusal));
   (record.citations || []).forEach((item) => ui.citations.appendChild(renderCitation(item)));
   scrollChat();
@@ -1062,7 +1075,7 @@ function addAssistantTurn() {
     notices,
     citations,
     steps: {},
-    hasToken: false,
+    hasAnswer: false,
     completed: false,
   };
 }
@@ -1075,7 +1088,7 @@ function handle(ev, ui) {
     ui.steps[ev.node] = step;
     ui.timeline.appendChild(step);
     modeText.textContent = step.textContent;
-    if (!ui.hasToken) {
+    if (!ui.hasAnswer) {
       ui.answer.textContent = NODE_HINTS[ev.node] || "正在处理";
     }
     scrollChat();
@@ -1100,20 +1113,17 @@ function handle(ev, ui) {
   if (ev.type === "retrieved") {
     renderRetrieved(ev.items || [], ui);
     updateHistory(ui.historyId, { retrieved: ev.items || [] });
-    if (!ui.hasToken) {
+    if (!ui.hasAnswer) {
       ui.answer.textContent = "正在阅读检索到的政策文件";
     }
     scrollChat();
     return;
   }
 
-  if (ev.type === "token") {
-    if (!ui.hasToken) {
-      ui.answer.textContent = "";
-      ui.answer.classList.remove("loading");
-      ui.hasToken = true;
-    }
-    ui.answer.textContent += ev.content;
+  if (ev.type === "answer") {
+    ui.answer.classList.remove("loading");
+    ui.answer.innerHTML = PolicyCompassAnswer.formatAnswer(ev.content || "");
+    ui.hasAnswer = true;
     scrollChat();
     return;
   }
@@ -1134,10 +1144,14 @@ function handle(ev, ui) {
   }
 
   if (ev.type === "trace") {
-    const trace = document.createElement("div");
+    const trace = document.createElement("details");
     trace.className = "trace-summary";
-    trace.textContent = "Trace " + ev.trace_id + " · 总耗时 " + formatMs(ev.duration_ms) +
-      " · 节点 " + (ev.nodes || []).length + " 个";
+    const summary = document.createElement("summary");
+    summary.textContent = "处理详情 · " + formatMs(ev.duration_ms);
+    const detail = document.createElement("div");
+    detail.className = "trace-detail";
+    detail.textContent = "Trace " + ev.trace_id + " · 节点 " + (ev.nodes || []).length + " 个";
+    trace.append(summary, detail);
     ui.notices.appendChild(trace);
     scrollChat();
     return;
@@ -1146,7 +1160,10 @@ function handle(ev, ui) {
   if (ev.type === "final") {
     ui.completed = true;
     ui.answer.classList.remove("loading");
-    ui.answer.innerHTML = formatAnswer(ev.content || "");
+    if (!ui.hasAnswer) {
+      ui.answer.innerHTML = PolicyCompassAnswer.formatAnswer(ev.content || "");
+      ui.hasAnswer = true;
+    }
     ui.turn.classList.toggle("refusal", Boolean(ev.refusal));
     hideRetrieved(ui);
     updateHistory(ui.historyId, {
@@ -1218,7 +1235,9 @@ function renderCitation(item) {
 
   const title = document.createElement("span");
   title.className = "cite-title";
-  title.textContent = "《" + item.title + "》";
+  const index = Number(item.index || 0);
+  if (index > 0) cite.id = "cite-" + index;
+  title.textContent = (index > 0 ? `[${index}] ` : "") + "《" + item.title + "》";
   cite.appendChild(title);
 
   const meta = document.createElement("span");
@@ -1256,24 +1275,6 @@ function formatDocNo(docNo) {
 function formatMs(value) {
   const ms = Number(value || 0);
   return ms >= 1000 ? (ms / 1000).toFixed(1) + "s" : ms + "ms";
-}
-
-function formatAnswer(text) {
-  const escaped = text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-  const rich = escaped.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  const parts = rich.match(/(?:^|\n)(结论|依据|提示|注意)：[\s\S]*?(?=\n(?:结论|依据|提示|注意)：|$)/g);
-  if (!parts) return rich;
-
-  return parts.map((part) => {
-    const match = part.trim().match(/^(结论|依据|提示|注意)：([\s\S]*)$/);
-    if (!match) return "";
-    const label = match[1] === "注意" ? "提示" : match[1];
-    const body = match[2].trim().replace(/\n+/g, "<br>");
-    return `<section class="answer-section"><div class="answer-label">${label}</div><p class="answer-body">${body}</p></section>`;
-  }).join("");
 }
 
 function scrollChat() {

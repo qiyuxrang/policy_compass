@@ -6,7 +6,6 @@ from policy_compass.app.main import (
     client_error_message,
     event_to_sse,
     retrieved_to_sse,
-    verified_answer_events,
 )
 from policy_compass.models import Chunk
 
@@ -28,16 +27,6 @@ def test_unverified_answer_token_is_not_mapped():
         "data": {"chunk": Chunk_()},
     }
     assert event_to_sse(ev) is None
-
-
-def test_only_verified_answer_is_chunked_for_client():
-    assert list(verified_answer_events("补贴10000元 [1]", chunk_size=4)) == [
-        {"type": "token", "content": "补贴10"},
-        {"type": "token", "content": "000元"},
-        {"type": "token", "content": " [1]"},
-    ]
-    with pytest.raises(ValueError):
-        list(verified_answer_events("答案", chunk_size=0))
 
 
 def test_non_answer_stream_ignored():

@@ -57,14 +57,6 @@ def event_to_sse(ev: dict) -> dict | None:
     return None
 
 
-def verified_answer_events(answer: str, chunk_size: int = 24):
-    """把已经通过图校验的最终答案切成 SSE token 事件。"""
-    if chunk_size <= 0:
-        raise ValueError("chunk_size must be positive")
-    for start in range(0, len(answer), chunk_size):
-        yield {"type": "token", "content": answer[start : start + chunk_size]}
-
-
 def retrieved_to_sse(output: dict) -> dict | None:
     chunks = output.get("chunks") or []
     if not chunks:
@@ -185,8 +177,11 @@ async def chat(req: ChatRequest):
             for d in final.get("degraded") or []:
                 yield f"data: {json.dumps({'type': 'degraded', **d}, ensure_ascii=False)}\n\n"
             answer = final.get("final_answer", "")
-            for token_event in verified_answer_events(answer):
-                yield f"data: {json.dumps(token_event, ensure_ascii=False)}\n\n"
+            yield (
+                "data: "
+                + json.dumps({"type": "answer", "content": answer}, ensure_ascii=False)
+                + "\n\n"
+            )
             cits = [asdict(c) for c in final.get("citations") or []]
             if cits:
                 yield (

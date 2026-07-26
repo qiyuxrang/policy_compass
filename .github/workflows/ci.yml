@@ -17,3 +17,4 @@ jobs:
       - run: ruff check .
       - run: python -m pytest -q
       - run: node policy_compass/app/static/stream.js
+      - run: node policy_compass/app/static/answer.js

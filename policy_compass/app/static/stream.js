@@ -44,13 +44,13 @@ if (typeof require !== "undefined" && require.main === module) {
   const assert = require("node:assert/strict");
   const { parseSSEFrames, readSSE } = module.exports;
   const parsed = parseSSEFrames(
-    'data: {"type":"token","content":"补"}\r\n\r\ndata: {"type":"final"}'
+    'data: {"type":"answer","content":"补贴"}\r\n\r\ndata: {"type":"final"}'
   );
-  assert.deepEqual(parsed.data, ['{"type":"token","content":"补"}']);
+  assert.deepEqual(parsed.data, ['{"type":"answer","content":"补贴"}']);
   assert.equal(parsed.rest, 'data: {"type":"final"}');
 
   const bytes = new TextEncoder().encode(
-    'data: {"type":"token","content":"补"}\r\n\r\ndata: {"type":"final"}'
+    'data: {"type":"answer","content":"补贴"}\r\n\r\ndata: {"type":"final"}'
   );
   let index = 0;
   const response = {
@@ -65,7 +65,7 @@ if (typeof require !== "undefined" && require.main === module) {
   const events = [];
   readSSE(response, (event) => events.push(event)).then(() => {
     assert.deepEqual(events, [
-      { type: "token", content: "补" },
+      { type: "answer", content: "补贴" },
       { type: "final" },
     ]);
     console.log("stream parser self-check passed");
