@@ -1,5 +1,7 @@
 """图节点：全部为纯 async 函数工厂，依赖（retriever/llm）注入，便于测试。"""
 
+import re
+
 from policy_compass.graph import prompts
 from policy_compass.graph.numcheck import unsupported_amounts
 from policy_compass.graph.state import GraphState
@@ -31,6 +33,7 @@ POLICY_TERMS = TOPIC_TERMS + (
     "优惠",
     "待遇",
 )
+COUNT_ANSWER_RE = re.compile(r"\d+\s*(个|名|人|项|家|次|天|月|年|工作日)")
 
 
 def _is_rate_limited(exc: Exception) -> bool:
@@ -144,6 +147,18 @@ def _is_ack(query: str) -> bool:
     return query.strip() in {"好", "好的", "行", "可以", "谢谢", "了解", "明白"}
 
 
+def _has_literal_count_answer(query: str, chunks) -> bool:
+    if not any(term in query for term in ("多少", "几个", "几名", "多少个")):
+        return False
+    anchors = [term for term in ("岗位", "人员", "人数", "期限", "时间") if term in query]
+    if not anchors:
+        return False
+    return any(
+        COUNT_ANSWER_RE.search(c.text) and any(term in c.text for term in anchors)
+        for c in chunks[:3]
+    )
+
+
 def make_nodes(retriever, llm):
     async def route(state: GraphState):
         preset_city = state.get("city") if state.get("city") in prompts.CITIES else None
@@ -227,6 +242,8 @@ def make_nodes(retriever, llm):
     async def grade(state: GraphState):
         if not state["chunks"]:
             return {"grade": "insufficient"}
+        if _has_literal_count_answer(_effective_query(state), state["chunks"]):
+            return {"grade": "sufficient"}
         try:
             data = await llm.ainvoke_json(
                 prompts.GRADE_PROMPT.format(

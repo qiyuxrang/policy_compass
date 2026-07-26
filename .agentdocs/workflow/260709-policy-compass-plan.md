@@ -2153,19 +2153,19 @@ CMD ["uvicorn", "policy_compass.app.main:app", "--host", "0.0.0.0", "--port", "8
 
 **Files:** Create: `data/metadata.csv`, `data/raw/<city>/*.txt`；Modify: `data/userdict.txt`（扩充至约百词）, `policy_compass/evaluation/testset.json`（替换为 30 题真实标注）
 
-- [ ] **Step 1（用户）**: 按设计文档 3.1 的渠道收集 6 城语料，每份登记元数据行；重点摘录文件末尾"废止条款"填 supersedes 列
-- [ ] **Step 2（用户+AI）**: 起草 30 题标注集（20 常规 + 5 时效陷阱 + 5 拒答），时效陷阱题必须挑有真实版本链的政策
-- [ ] **Step 3**: `python -m policy_compass.ingest --all` 全量入库，抽查 `data/chunks.jsonl` 切块质量（条款边界、前缀完整）
-- [ ] **Step 4**: `python -m policy_compass.evaluation.run_eval` 跑基线 → 按报告调参（顺序：切块参数 → top_k → rerank 阈值）→ `--ragas` 出终版报告
-- [ ] **Step 5: Commit** `git commit -am "feat: 真实语料入库与30题评测基线"`（注意：data/raw/ 在 .gitignore 中，只提交 metadata.csv 与 testset.json；若原文允许公开再解除忽略）
+- [x] **Step 1（用户）**: 按设计文档 3.1 的渠道收集 6 城语料，每份登记元数据行；重点摘录文件末尾"废止条款"填 supersedes 列（实际收敛为西安单城 8 份，含爬取脚本 + 人工时效复核流程，见 crawl_candidates.csv）
+- [x] **Step 2（用户+AI）**: 起草 30 题标注集（20 常规 + 5 时效陷阱 + 5 拒答），时效陷阱题必须挑有真实版本链的政策（实际扩为 45 题：qa 29 / temporal 5 / refusal 5 / followup 5 / compare 1）
+- [x] **Step 3**: `python -m policy_compass.ingest --all` 全量入库，抽查 `data/chunks.jsonl` 切块质量（条款边界、前缀完整）
+- [x] **Step 4**: `python -m policy_compass.evaluation.run_eval` 跑基线 → 按报告调参（顺序：切块参数 → top_k → rerank 阈值）→ `--ragas` 出终版报告（45/45 通过 + 达标线硬门禁；未用 ragas；P95 13.3s 达标，单例最大 38.7s 继续观察）
+- [x] **Step 5: Commit** `git commit -am "feat: 真实语料入库与30题评测基线"`（原文为政府公开文件，已 add -f 一并提交，克隆后可直接 ingest 重建）
 
 ### Task 6.3: README 与项目收尾
 
 **Files:** Create: `README.md`；Modify: `.agentdocs/index.md`
 
-- [ ] **Step 1**: README 按此骨架撰写（面向面试官，中文）：项目一句话定位与截图 → 核心痛点（散/变/虚）→ 架构图（数据层→检索层→LangGraph 流转图）→ 时效感知设计（元数据来源、过滤下推、版本冲突消解、compare 特例）→ 评测报告表格（引用 evaluation/report.md 终版数字）→ 快速开始（compose 与开发模式）→ 技术决策 FAQ（为什么 RRF 而不是加权、为什么子集重算 IDF、为什么 verify 双保险）
-- [ ] **Step 2**: 全量质量门（unit + integration，Milvus 起着）：`ruff check . && ruff format --check . && pytest -q && pytest -m integration -q` Expected: 全绿
-- [ ] **Step 3**: `git commit -am "docs: README与架构说明"`；GitHub 建仓 `policy-compass` 并推送
+- [x] **Step 1**: README 按此骨架撰写（面向面试官，中文）：项目一句话定位与截图 → 核心痛点（散/变/虚）→ 架构图（数据层→检索层→LangGraph 流转图）→ 时效感知设计（元数据来源、过滤下推、版本冲突消解、compare 特例）→ 评测报告表格（引用 evaluation/report.md 终版数字）→ 快速开始（compose 与开发模式）→ 技术决策 FAQ（为什么 RRF 而不是加权、为什么子集重算 IDF、为什么 verify 双保险）
+- [x] **Step 2**: 全量质量门（unit + integration，Milvus 起着）：`ruff check . && ruff format --check . && pytest -q && pytest -m integration -q` Expected: 全绿
+- [x] **Step 3**: `git commit -am "docs: README与架构说明"`；GitHub 建仓 `policy-compass` 并推送（仓库已建：qiyuxrang/policy_compass；main 与 origin/main 已同步）
 - [ ] **Step 4（联动）**: 更新简历——合并 mcp-tool-market 两条目为一条，新增本项目条目（含评测数字）；话术并入 Desktop/面试指南.md
 
 ---

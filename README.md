@@ -125,7 +125,7 @@ node policy_compass/app/static/stream.js
 
 结果写入 [`policy_compass/evaluation/report.md`](policy_compass/evaluation/report.md)。runner 输出类型通过率、引用命中率、答案关键点命中率、拒答准确率、禁用文档规避率，以及平均延迟、P50、P95 和最大延迟；全量跑还会执行达标线硬门禁（qa≥90%、temporal 与 followup 全通过、refusal≥4/5、P95≤15s），不达标直接非零退出。
 
-当前基线（45 条：qa 29 / temporal 5 / refusal 5 / followup 5 / compare 1）：用例通过率 45/45，引用命中 40/40，关键点命中 40/40，禁用文档规避 5/5，拒答准确 5/5。延迟 P50 6.3s / P95 18.3s——P95 超出 15s 目标线，长尾主要来自 DeepSeek 偶发 404 的退避重试，是当前明确的待优化项，不掩盖。
+当前基线（45 条：qa 29 / temporal 5 / refusal 5 / followup 5 / compare 1）：用例通过率 45/45，引用命中 40/40，关键点命中 40/40，禁用文档规避 5/5，拒答准确 5/5。延迟 P50 7.2s / P95 13.3s，达成 P95 ≤15s 门禁；单例最大 38.7s，仍作为长尾优化观察项。
 
 ## 关键取舍与边界
 

@@ -353,3 +353,33 @@ async def test_preset_city_policy_query_skips_router():
     graph = build_graph(FakeRetriever([GOOD]), llm)
     out = await graph.ainvoke({"query": "本科补贴多少", "history": [], "city": "西安"})
     assert out["final_answer"] == "本科补贴10000元 [1]"
+
+
+async def test_count_answer_skips_unstable_grade_llm():
+    chunk = _chunk("A-0", "[文件A·A号·段落7] 每年能提供不少于30个有质量的见习岗位")
+    llm = FakeLLM(
+        {
+            "咨询助手": ["每年提供不少于30个有质量的见习岗位 [1]"],
+            "审校器": [VERIFY_OK],
+        }
+    )
+    graph = build_graph(FakeRetriever([chunk]), llm)
+    out = await graph.ainvoke(
+        {"query": "见习示范基地每年要提供多少见习岗位", "history": [], "city": "西安"}
+    )
+    assert "不少于30个" in out["final_answer"]
+
+
+async def test_amount_question_without_count_anchor_still_uses_grade():
+    chunk = _chunk("A-0", "[文件A·A号·段落7] 就业见习生活补贴每人每月1200元")
+    llm = FakeLLM(
+        {
+            "评估器": ['{"grade": "insufficient", "reason": "无租房补贴依据"}'],
+            "改写器": ['{"query": "租房补贴"}'],
+        }
+    )
+    graph = build_graph(FakeRetriever([chunk]), llm)
+    out = await graph.ainvoke(
+        {"query": "应届毕业生租房补贴每月多少钱", "history": [], "city": "西安"}
+    )
+    assert out["refusal_reason"] == "依据不足"
