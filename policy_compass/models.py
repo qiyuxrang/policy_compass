@@ -38,3 +38,4 @@ class Citation:
     article_no: str
     quote: str  # 原文摘录（chunk 去前缀后前 100 字）
     url: str = ""
+    index: int | None = None  # 对应答案中的 [n]

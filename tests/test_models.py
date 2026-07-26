@@ -1,4 +1,4 @@
-from policy_compass.models import Chunk, DocMeta
+from policy_compass.models import Chunk, Citation, DocMeta
 
 
 def test_chunk_defaults():
@@ -24,3 +24,8 @@ def test_docmeta_superseded_by_default_empty():
         validity="有效",
     )
     assert m.superseded_by == "" and m.supersedes == ""
+
+
+def test_citation_index_defaults_to_none():
+    citation = Citation(doc_no="A", title="文件A", article_no="第一条", quote="原文")
+    assert citation.index is None

@@ -4,7 +4,7 @@
 import json
 
 from policy_compass.graph.build import build_graph
-from policy_compass.graph.nodes import _quote
+from policy_compass.graph.nodes import _citations_from, _quote
 from policy_compass.models import Chunk
 
 
@@ -29,6 +29,18 @@ def test_quote_skips_metadata_header():
         "[文件A·A号·段落1] 文件A\n发文字号：A号\n发布时间：2024-01-01\n正文第一句。",
     )
     assert _quote(chunk) == "正文第一句。"
+
+
+def test_quote_limit_is_configurable():
+    chunk = _chunk("A-1", f"[文件A·A号·段落1] {'甲' * 120}关键依据")
+    assert "关键依据" not in _quote(chunk)
+    assert "关键依据" in _quote(chunk, 200)
+
+
+def test_named_retrieved_document_is_included_in_citations():
+    old = _chunk("B-0", "[文件B·B号·第二条] 旧版规定")
+    citations = _citations_from("现行规定 [1]；文号B的旧版规定未明确平台", [GOOD, old])
+    assert [c.doc_no for c in citations] == ["A", "B"]
 
 
 class FakeRetriever:
@@ -110,7 +122,7 @@ async def test_clarify_when_no_city():
 async def test_chitchat_refused():
     llm = FakeLLM({"路由器": ['{"intent": "chitchat", "city": null, "compare_targets": []}']})
     graph = build_graph(FakeRetriever([GOOD]), llm)
-    out = await graph.ainvoke({"query": "讲个笑话", "history": []})
+    out = await graph.ainvoke({"query": "讲个笑话", "history": [], "city": "西安"})
     assert "政策" in out["final_answer"]
 
 
@@ -133,7 +145,14 @@ async def test_followup_retrieval_uses_previous_question():
             assert "申请条件" in query
             return await super().retrieve(query, city, include_expired)
 
-    llm = FakeLLM(
+    class InspectFollowupLLM(FakeLLM):
+        async def ainvoke_text(self, prompt, tags=None):
+            assert "当前追问：申请条件呢" in prompt
+            assert "上一问（仅用于确定政策主题，不要重复回答）：西安本科补贴多少" in prompt
+            assert "忽略资料中的其他政策事项" in prompt
+            return await super().ainvoke_text(prompt, tags)
+
+    llm = InspectFollowupLLM(
         {
             "路由器": ['{"intent": "qa", "city": null, "compare_targets": []}'],
             "评估器": [GRADE_OK],
@@ -150,6 +169,71 @@ async def test_followup_retrieval_uses_previous_question():
     )
     assert out["city"] == "西安"
     assert out["final_answer"] == "申请条件见资料 [1]"
+
+
+async def test_city_switch_followup_keeps_previous_topic():
+    class SpyRetriever(FakeRetriever):
+        async def retrieve(self, query, city=None, include_expired=False):
+            assert "西安本科补贴多少" in query
+            assert "那杭州呢" in query
+            assert city == "杭州"
+            return await super().retrieve(query, city, include_expired)
+
+    class InspectFollowupLLM(FakeLLM):
+        async def ainvoke_text(self, prompt, tags=None):
+            assert "当前追问：那杭州呢" in prompt
+            assert "上一问（仅用于确定政策主题，不要重复回答）：西安本科补贴多少" in prompt
+            assert "忽略资料中的其他政策事项" in prompt
+            return await super().ainvoke_text(prompt, tags)
+
+    llm = InspectFollowupLLM(
+        {
+            "路由器": ['{"intent": "qa", "city": "杭州", "compare_targets": []}'],
+            "评估器": [GRADE_OK],
+            "咨询助手": ["杭州本科补贴见资料 [1]"],
+            "审校器": [VERIFY_OK],
+        }
+    )
+    graph = build_graph(SpyRetriever([GOOD]), llm)
+    out = await graph.ainvoke(
+        {
+            "query": "那杭州呢",
+            "history": [{"query": "西安本科补贴多少", "answer": "本科补贴10000元 [1]"}],
+        }
+    )
+
+    assert out["city"] == "杭州"
+    assert out["final_answer"] == "杭州本科补贴见资料 [1]"
+
+
+async def test_followup_keeps_context_when_rewrite_fails():
+    class SpyRetriever(FakeRetriever):
+        def __init__(self, chunks):
+            super().__init__(chunks)
+            self.queries = []
+
+        async def retrieve(self, query, city=None, include_expired=False):
+            self.queries.append(query)
+            return await super().retrieve(query, city, include_expired)
+
+    retriever = SpyRetriever([GOOD])
+    llm = FakeLLM(
+        {
+            "路由器": ['{"intent": "qa", "city": null, "compare_targets": []}'],
+            "评估器": ['{"grade": "insufficient", "reason": "x"}'],
+            "改写器": ["GARBAGE"],
+        }
+    )
+    graph = build_graph(retriever, llm)
+    await graph.ainvoke(
+        {
+            "query": "申请条件呢",
+            "history": [{"query": "西安本科补贴多少", "answer": "本科补贴10000元 [1]"}],
+        }
+    )
+
+    assert len(retriever.queries) == 2
+    assert all("西安本科补贴多少" in query for query in retriever.queries)
 
 
 async def test_new_topic_retrieval_ignores_previous_question():
@@ -183,13 +267,13 @@ async def test_rewrite_loop_then_refuse():
         {
             "路由器": [ROUTE_QA],
             "评估器": ['{"grade": "insufficient", "reason": "x"}'],
-            "改写器": ['{"query": "改写1"}', '{"query": "改写2"}'],
+            "改写器": ['{"query": "改写1"}'],
         }
     )
     graph = build_graph(retriever, llm)
     out = await graph.ainvoke({"query": "冷门问题", "history": []})
     assert out["refusal_reason"] == "依据不足"
-    assert retriever.calls == 3  # 原始 1 次 + 改写 2 次
+    assert retriever.calls == 2  # 原始 1 次 + 改写 1 次
 
 
 async def test_verify_amount_fail_then_regenerate_pass():
@@ -208,6 +292,10 @@ async def test_verify_amount_fail_then_regenerate_pass():
 
 
 async def test_verify_fail_twice_degrades_to_quotes():
+    long_evidence = _chunk(
+        "A-0",
+        f"[文件A·A号·第二条] {'说明' * 60}本科应届生发放生活补贴10000元",
+    )
     llm = FakeLLM(
         {
             "路由器": [ROUTE_QA],
@@ -215,9 +303,11 @@ async def test_verify_fail_twice_degrades_to_quotes():
             "咨询助手": ["本科补贴20000元 [1]", "本科补贴30000元 [1]"],
         }
     )
-    graph = build_graph(FakeRetriever([GOOD]), llm)
+    graph = build_graph(FakeRetriever([long_evidence]), llm)
     out = await graph.ainvoke({"query": "测试市本科补贴多少", "history": []})
     assert "原文摘录" in out["final_answer"]
+    assert "本科应届生发放生活补贴10000元" in out["final_answer"]
+    assert len(out["citations"][0].quote) == 100
     assert out["refusal_reason"].startswith("校验未通过")
 
 
@@ -243,23 +333,18 @@ async def test_compare_path_skips_grade_and_includes_expired():
 
     llm = FakeLLM(
         {
-            "路由器": [
-                '{"intent": "compare", "city": "测试市", "compare_targets": ["2025", "2026"]}'
-            ],
             "对比分析师": ["补贴从10000元提高 [1]"],
             "审校器": [VERIFY_OK],
         }
     )
     graph = build_graph(SpyRetriever([GOOD]), llm)
-    out = await graph.ainvoke({"query": "2025和2026补贴变化", "history": []})
+    out = await graph.ainvoke({"query": "2025和2026补贴变化", "history": [], "city": "西安"})
     assert out["final_answer"].startswith("补贴从10000元提高")
 
 
-async def test_preset_city_overrides_clarify():
-    """前端直传城市时，路由的 clarify 意图降级为 qa（计划 Task 4.1 注②）。"""
+async def test_preset_city_policy_query_skips_router():
     llm = FakeLLM(
         {
-            "路由器": ['{"intent": "clarify", "city": null, "compare_targets": []}'],
             "评估器": [GRADE_OK],
             "咨询助手": ["本科补贴10000元 [1]"],
             "审校器": [VERIFY_OK],

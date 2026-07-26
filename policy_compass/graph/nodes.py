@@ -5,7 +5,8 @@ from policy_compass.graph.numcheck import unsupported_amounts
 from policy_compass.graph.state import GraphState
 from policy_compass.models import Citation
 
-MAX_REWRITES = 2
+MAX_REWRITES = 1
+COMPARE_TERMS = ("对比", "比较", "相比", "区别", "变化", "分别")
 FOLLOWUP_TERMS = ("条件", "材料", "入口", "办理", "期限", "多久", "哪里", "在哪", "怎么申请")
 TOPIC_TERMS = (
     "社保",
@@ -19,6 +20,16 @@ TOPIC_TERMS = (
     "补贴",
     "人才",
     "毕业生",
+)
+POLICY_TERMS = TOPIC_TERMS + (
+    "政策",
+    "培训",
+    "技能",
+    "申报",
+    "申请",
+    "补助",
+    "优惠",
+    "待遇",
 )
 
 
@@ -35,36 +46,44 @@ def _context(chunks) -> str:
     return "\n\n".join(f"[{i + 1}] {c.text}" for i, c in enumerate(chunks))
 
 
-def _quote(c) -> str:
-    """去掉上下文前缀后取原文前 100 字作为引用摘录。"""
+def _quote(c, limit: int = 100) -> str:
+    """去掉上下文前缀后截取原文。"""
     body = c.text.split("] ", 1)[-1]
     lines = []
     for line in body.splitlines():
         line = line.strip()
-        if not line or line == c.doc_title or line.startswith(
-            ("发文字号：", "发布机构：", "发布时间：", "成文日期：", "有效性：", "来源：")
+        if (
+            not line
+            or line == c.doc_title
+            or line.startswith(
+                ("发文字号：", "发布机构：", "发布时间：", "成文日期：", "有效性：", "来源：")
+            )
         ):
             continue
         lines.append(line)
     body = "\n".join(lines) or body
-    return body[:100]
+    return body[:limit]
 
 
 def _citations_from(answer: str, chunks) -> list[Citation]:
-    """按答案中出现的 [n] 标记装配结构化引用。"""
-    cited = []
+    """按 [n] 标记或答案明确写出的已检索文号装配引用。"""
+    indices = [i for i in range(len(chunks)) if f"[{i + 1}]" in answer]
+    cited_docs = {chunks[i].doc_no for i in indices}
     for i, c in enumerate(chunks):
-        if f"[{i + 1}]" in answer:
-            cited.append(
-                Citation(
-                    doc_no=c.doc_no,
-                    title=c.doc_title,
-                    article_no=c.article_no,
-                    quote=_quote(c),
-                    url=c.source_url,
-                )
-            )
-    return cited
+        if c.doc_no and c.doc_no in answer and c.doc_no not in cited_docs:
+            indices.append(i)
+            cited_docs.add(c.doc_no)
+    return [
+        Citation(
+            doc_no=chunks[i].doc_no,
+            title=chunks[i].doc_title,
+            article_no=chunks[i].article_no,
+            quote=_quote(chunks[i]),
+            url=chunks[i].source_url,
+            index=i + 1,
+        )
+        for i in indices
+    ]
 
 
 def _fallback_answer(chunks) -> str:
@@ -100,10 +119,22 @@ def _effective_query(state: GraphState) -> str:
     return f"{last_query}\n追问：{state['query']}" if last_query else state["query"]
 
 
+def _answer_query(state: GraphState) -> str:
+    history = state.get("history") or []
+    if not history or not _is_followup_query(state["query"]):
+        return state["query"]
+    last_query = (history[-1].get("query") or "").strip()
+    if not last_query:
+        return state["query"]
+    return (
+        f"当前追问：{state['query']}\n"
+        f"上一问（仅用于确定政策主题，不要重复回答）：{last_query}\n"
+        "要求：只回答与上一问同一政策事项的当前追问，忽略资料中的其他政策事项。"
+    )
+
+
 def _is_followup_query(query: str) -> bool:
     q = query.strip()
-    if any(city in q for city in prompts.CITIES):
-        return False
     if any(term in q for term in TOPIC_TERMS):
         return False
     return len(q) <= 12 or any(term in q for term in FOLLOWUP_TERMS)
@@ -125,6 +156,23 @@ def make_nodes(retriever, llm):
                 "compare_targets": [],
                 "rewrite_count": 0,
             }
+        if preset_city:
+            query = state["query"]
+            # 关键词快路径：命中明确政策词直接定意图，省一次 LLM 路由；含糊问题仍走 LLM。
+            intent = (
+                "compare"
+                if any(term in query for term in COMPARE_TERMS)
+                else "qa"
+                if any(term in query for term in POLICY_TERMS)
+                else None
+            )
+            if intent:
+                return {
+                    "intent": intent,
+                    "city": preset_city,
+                    "compare_targets": [],
+                    "rewrite_count": 0,
+                }
         try:
             data = await llm.ainvoke_json(
                 prompts.ROUTE_PROMPT.format(
@@ -207,7 +255,7 @@ def make_nodes(retriever, llm):
             if not _is_rate_limited(exc):
                 raise
             data = None
-        new_q = (data or {}).get("query") or state["query"]
+        new_q = (data or {}).get("query") or _effective_query(state)
         return {"rewritten_query": new_q, "rewrite_count": state["rewrite_count"] + 1}
 
     async def refuse(state: GraphState):
@@ -216,13 +264,13 @@ def make_nodes(retriever, llm):
     async def generate(state: GraphState):
         if state["intent"] == "compare":
             prompt = prompts.COMPARE_PROMPT.format(
-                query=_effective_query(state),
+                query=_answer_query(state),
                 context=_context(state["chunks"]),
                 targets="、".join(state.get("compare_targets", [])) or "新旧版本",
             )
         else:
             prompt = prompts.GENERATE_PROMPT.format(
-                query=_effective_query(state), context=_context(state["chunks"])
+                query=_answer_query(state), context=_context(state["chunks"])
             )
         if state.get("verify_feedback"):
             prompt += (
@@ -282,7 +330,12 @@ def make_nodes(retriever, llm):
 
     async def degrade(state: GraphState):
         """两次校验都失败：只输出引用原文摘录，不输出模型自由表述。"""
-        lines = [f"《{c.title}》{c.article_no}：{c.quote}" for c in state.get("citations", [])]
+        answer = state.get("draft_answer") or ""
+        lines = [
+            f"《{c.doc_title}》{c.article_no}：{_quote(c, 500)}"
+            for i, c in enumerate(state.get("chunks", []), start=1)
+            if f"[{i}]" in answer
+        ]
         body = "\n".join(lines) if lines else "（无可引用的原文）"
         return {
             "final_answer": f"以下为相关文件原文摘录（系统未能生成可靠的综合回答）：\n{body}",
