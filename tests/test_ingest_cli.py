@@ -1,7 +1,11 @@
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from policy_compass.ingest.__main__ import ingest_targets
+from policy_compass.ingest.indexer import upsert_doc
+from policy_compass.models import Chunk
 
 
 async def test_multiple_documents_share_one_async_run():
@@ -38,3 +42,13 @@ async def test_multiple_documents_share_one_async_run():
 
     assert embedded == [["A:a"], ["B:b"]]
     assert [item[1] for item in inserted] == ["A", "B"]
+
+
+def test_upsert_validates_vector_count_before_touching_milvus():
+    class Client:
+        def __getattr__(self, name):
+            raise AssertionError(f"Milvus should not be called: {name}")
+
+    chunk = Chunk("A-0", "正文", "测试市", "A", "文件A", "第一条", "有效")
+    with pytest.raises(ValueError):
+        upsert_doc(Client(), "A", [chunk], [])

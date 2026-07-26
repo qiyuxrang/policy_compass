@@ -38,14 +38,14 @@ def upsert_doc(
     client: MilvusClient, doc_no: str, chunks: list[Chunk], vectors: list[list[float]]
 ) -> int:
     """按 doc_no 先删后插；同步维护 chunks.jsonl。"""
-    ensure_collection(client)
-    client.delete(_S.collection, filter=f'doc_no == "{doc_no}"')
     rows = []
     for c, v in zip(chunks, vectors, strict=True):
         d = asdict(c)
         d.pop("score")
         d["vector"] = v
         rows.append(d)
+    ensure_collection(client)
+    client.delete(_S.collection, filter=f'doc_no == "{doc_no}"')
     client.insert(_S.collection, rows)
     _rewrite_jsonl(doc_no, chunks)
     return len(rows)
