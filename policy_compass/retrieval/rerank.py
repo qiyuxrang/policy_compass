@@ -32,7 +32,9 @@ async def rerank_chunks(
         )
         resp.raise_for_status()
         BREAKER.record_success()
-        results = resp.json()["results"]
+        results = sorted(
+            resp.json()["results"], key=lambda item: float(item["relevance_score"]), reverse=True
+        )
         out = []
         for r in results:
             c = chunks[r["index"]]

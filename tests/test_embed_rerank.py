@@ -93,3 +93,49 @@ async def test_rerank_fallback_keeps_rrf_order_when_open(monkeypatch):
     got, degraded = await rr.rerank_chunks("q", chunks, top_n=2)
     assert [c.chunk_id for c in got] == ["c0", "c1"]  # 熔断 → 保持输入（RRF）序
     assert degraded == [{"component": "rerank", "reason": "circuit_open"}]
+
+
+async def test_rerank_sorts_api_results_by_score(monkeypatch):
+    monkeypatch.setattr(
+        rr,
+        "_S",
+        type(
+            "Settings",
+            (),
+            {
+                "rerank_base_url": "https://rerank.test",
+                "rerank_api_key": "key",
+                "rerank_model": "model",
+            },
+        )(),
+    )
+
+    async def fake_post(url, **kw):
+        return FakeResp(
+            {
+                "results": [
+                    {"index": 0, "relevance_score": 0.2},
+                    {"index": 1, "relevance_score": 0.9},
+                ]
+            }
+        )
+
+    monkeypatch.setattr(rr.CLIENT, "post", fake_post)
+    chunks = [
+        Chunk(
+            chunk_id=f"c{i}",
+            text="t",
+            city="测试市",
+            doc_no="d",
+            doc_title="T",
+            article_no="第一条",
+            validity="有效",
+        )
+        for i in range(2)
+    ]
+
+    got, degraded = await rr.rerank_chunks("q", chunks, top_n=2)
+
+    assert [c.chunk_id for c in got] == ["c1", "c0"]
+    assert [c.score for c in got] == [0.9, 0.2]
+    assert degraded == []
