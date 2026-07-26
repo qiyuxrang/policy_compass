@@ -10,6 +10,7 @@ from pathlib import Path
 
 TESTSET = Path(__file__).parent / "testset.json"
 REPORT = Path(__file__).parent / "report.md"
+LAST_RUN = Path(__file__).parent / "last_run.jsonl"  # 每用例节点耗时/重试取证工件
 
 
 def score_case(case: dict, result: dict) -> dict:
@@ -79,6 +80,38 @@ def metric_summary(rows: list[dict]) -> dict[str, tuple[int, int]]:
     return {name: (sum(values), len(values)) for name, values in metrics.items() if values}
 
 
+def latency_evidence(rows: list[dict], top_n: int = 5) -> dict:
+    """P95 归因证据：最慢 top_n 用例的节点耗时与重试，加全局按节点聚合。"""
+    node_totals: dict[str, int] = {}
+    total_retries = 0
+    for r in rows:
+        trace = r.get("trace") or {}
+        for n in trace.get("nodes", []):
+            node_totals[n["node"]] = node_totals.get(n["node"], 0) + n["duration_ms"]
+        total_retries += (trace.get("llm_stats") or {}).get("transient_retries", 0)
+    slowest = []
+    for r in sorted(rows, key=lambda r: r["latency"], reverse=True)[:top_n]:
+        trace = r.get("trace") or {}
+        nodes: dict[str, int] = {}
+        for n in trace.get("nodes", []):
+            nodes[n["node"]] = nodes.get(n["node"], 0) + n["duration_ms"]
+        slowest.append(
+            {
+                "id": r["case"]["id"],
+                "latency_s": round(r["latency"], 1),
+                "nodes": nodes,
+                "transient_retries": (trace.get("llm_stats") or {}).get("transient_retries", 0),
+                "parse_retries": (trace.get("llm_stats") or {}).get("parse_retries", 0),
+                "attempts": trace.get("attempts", 1),
+            }
+        )
+    return {
+        "slowest": slowest,
+        "node_totals_ms": dict(sorted(node_totals.items(), key=lambda kv: -kv[1])),
+        "total_transient_retries": total_retries,
+    }
+
+
 def gate_failures(rows: list[dict], latencies: list[float]) -> list[str]:
     by_type = {
         kind: [r["score"]["passed"] for r in rows if r["case"]["type"] == kind]
@@ -102,6 +135,29 @@ def gate_failures(rows: list[dict], latencies: list[float]) -> list[str]:
     return failures
 
 
+async def _run_graph_traced(graph, state: dict) -> tuple[dict, list[dict]]:
+    """跑一条用例并采集节点耗时。与 app.main 的 SSE 采集同构，但离线无客户端。"""
+    from policy_compass.app.main import NODE_NAMES
+
+    final: dict = {}
+    nodes: list[dict] = []
+    started: dict[str, float] = {}
+    async for ev in graph.astream_events(state, version="v2"):
+        kind, name = ev.get("event"), ev.get("name")
+        if kind == "on_chain_start" and name in NODE_NAMES:
+            started[name] = time.perf_counter()
+        if (
+            kind == "on_chain_end"
+            and name in NODE_NAMES
+            and isinstance(ev.get("data", {}).get("output"), dict)
+        ):
+            if name in started:
+                elapsed = round((time.perf_counter() - started.pop(name)) * 1000)
+                nodes.append({"node": name, "duration_ms": elapsed})
+            final.update(ev["data"]["output"])
+    return final, nodes
+
+
 async def run_all(limit: int | None = None, case_gap: float = 2.0) -> None:
     """跑评测集。case_gap 是用例间隔秒数，用于跨过 DeepSeek 短时连发 404 窗口。"""
     from dotenv import load_dotenv
@@ -117,19 +173,22 @@ async def run_all(limit: int | None = None, case_gap: float = 2.0) -> None:
         cases = cases[:limit]
     rows, latencies = [], []
     async with lifespan(app):
+        llm = GRAPH["llm"]
         for i, case in enumerate(cases):
             if i and case_gap > 0:
                 await asyncio.sleep(case_gap)
             print(f"[eval] {case['id']} {case['query']}")
             t0 = time.perf_counter()
+            stats0 = dict(llm.stats)
             state = {"query": case["query"], "history": case.get("history", [])}
             if case.get("city"):
                 state["city"] = case["city"]
             # 用例级重试：DeepSeek 偶发 404 时退避重跑整条，不让整批评测中断
-            out, last_exc = None, None
+            out, nodes, last_exc, attempts = None, [], None, 0
             for attempt in range(4):
+                attempts = attempt + 1
                 try:
-                    out = await GRAPH["graph"].ainvoke(state)
+                    out, nodes = await _run_graph_traced(GRAPH["graph"], state)
                     last_exc = None
                     break
                 except Exception as exc:
@@ -156,12 +215,38 @@ async def run_all(limit: int | None = None, case_gap: float = 2.0) -> None:
                     "result": result,
                     "score": score_case(case, result),
                     "latency": latency,
+                    "trace": {
+                        "nodes": nodes,
+                        "llm_stats": {k: llm.stats[k] - stats0[k] for k in llm.stats},
+                        "attempts": attempts,
+                    },
                 }
             )
             print(f"  -> {'PASS' if rows[-1]['score']['passed'] else 'FAIL'} {latency:.1f}s")
+    _write_last_run(rows)
     _write_report(rows, latencies)
     if limit is None and (failures := gate_failures(rows, latencies)):
         raise SystemExit("评测未达标: " + "; ".join(failures))
+
+
+def _write_last_run(rows) -> None:
+    """逐用例落盘取证工件：节点耗时、LLM 重试、用例级重跑次数。"""
+    with LAST_RUN.open("w", encoding="utf-8") as f:
+        for r in rows:
+            f.write(
+                json.dumps(
+                    {
+                        "id": r["case"]["id"],
+                        "type": r["case"]["type"],
+                        "latency_s": round(r["latency"], 2),
+                        "passed": r["score"]["passed"],
+                        **r["trace"],
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+    print(f"[eval] 取证工件已写入 {LAST_RUN}")
 
 
 def _write_report(rows, latencies) -> None:

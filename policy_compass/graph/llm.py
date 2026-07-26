@@ -62,6 +62,8 @@ class LLM:
 
     def __init__(self, chat_model=None):
         self.chat = chat_model or make_chat_model()
+        # 取证计数器：瞬时错误重试与 JSON 解析重试分开统计，评测按用例采样差值
+        self.stats = {"transient_retries": 0, "parse_retries": 0}
 
     async def _call_with_retry(self, coro_fn):
         """对 LLM 调用包一层瞬时错误重试。404/连接错误退避重试，其他直接抛。"""
@@ -73,17 +75,20 @@ class LLM:
                 last_exc = exc
                 if not _is_transient(exc) or attempt == self._max_retries:
                     raise
+                self.stats["transient_retries"] += 1
                 await asyncio.sleep(self._backoff)
         raise last_exc  # 不可达，保持类型检查满意
 
     async def ainvoke_json(self, prompt: str) -> dict | None:
-        for _ in range(2):  # 解析失败重试 1 次
+        for attempt in range(2):  # 解析失败重试 1 次
             resp = await self._call_with_retry(
                 lambda: self.chat.ainvoke([HumanMessage(content=prompt)])
             )
             data = parse_json_block(resp.content)
             if isinstance(data, dict):
                 return data
+            if attempt == 0:
+                self.stats["parse_retries"] += 1
         return None
 
     async def ainvoke_text(self, prompt: str, tags: list[str] | None = None) -> str:

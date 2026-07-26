@@ -122,6 +122,24 @@ async def test_ainvoke_json_does_not_retry_on_non_transient(monkeypatch):
     assert calls["n"] == 1  # 401 不重试
 
 
+async def test_retry_and_parse_counters_track_llm_instability(monkeypatch):
+    """stats 计数器为评测取证用：瞬时错误重试与 JSON 解析重试分开统计。"""
+    calls = {"n": 0}
+
+    class FakeChat:
+        async def ainvoke(self, messages):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise _make_404()
+            content = "抱歉，输出如下" if calls["n"] == 2 else '{"a": 1}'
+            return type("R", (), {"content": content})()
+
+    llm = LLM(chat_model=FakeChat())
+    monkeypatch.setattr(llm, "_backoff", 0.0)
+    assert await llm.ainvoke_json("x") == {"a": 1}
+    assert llm.stats == {"transient_retries": 1, "parse_retries": 1}
+
+
 async def test_ainvoke_json_retries_on_connection_error(monkeypatch):
     """连接级错误（网络抖动）也属 transient，应重试。"""
     calls = {"n": 0}

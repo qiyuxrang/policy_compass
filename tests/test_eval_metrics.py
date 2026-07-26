@@ -1,4 +1,10 @@
-from policy_compass.evaluation.run_eval import gate_failures, metric_summary, percentile, score_case
+from policy_compass.evaluation.run_eval import (
+    gate_failures,
+    latency_evidence,
+    metric_summary,
+    percentile,
+    score_case,
+)
 
 
 def test_qa_citation_hit():
@@ -99,6 +105,45 @@ def test_metric_summary_counts_applicable_metrics():
 def test_percentile_uses_nearest_rank():
     assert percentile([1.0, 2.0, 3.0], 0.5) == 2.0
     assert percentile([1.0, 2.0, 3.0], 0.95) == 3.0
+
+
+def test_latency_evidence_ranks_slowest_and_attributes_time():
+    rows = [
+        {
+            "case": {"id": "qa-01", "type": "qa"},
+            "latency": 20.0,
+            "trace": {
+                "nodes": [
+                    {"node": "route", "duration_ms": 500},
+                    {"node": "retrieve", "duration_ms": 1500},
+                    {"node": "generate", "duration_ms": 12000},
+                    {"node": "verify", "duration_ms": 6000},
+                ],
+                "llm_stats": {"transient_retries": 2, "parse_retries": 0},
+                "attempts": 1,
+            },
+        },
+        {
+            "case": {"id": "qa-02", "type": "qa"},
+            "latency": 5.0,
+            "trace": {
+                "nodes": [
+                    {"node": "generate", "duration_ms": 3000},
+                    {"node": "verify", "duration_ms": 2000},
+                ],
+                "llm_stats": {"transient_retries": 0, "parse_retries": 0},
+                "attempts": 1,
+            },
+        },
+    ]
+    ev = latency_evidence(rows, top_n=1)
+    # 最慢用例排前，含节点耗时与重试计数，便于归因
+    assert ev["slowest"][0]["id"] == "qa-01"
+    assert ev["slowest"][0]["transient_retries"] == 2
+    assert ev["slowest"][0]["nodes"]["generate"] == 12000
+    # 全局按节点聚合总耗时，generate 应为最大贡献者
+    assert ev["node_totals_ms"]["generate"] == 15000
+    assert ev["total_transient_retries"] == 2
 
 
 def test_gate_failures_enforces_quality_and_coverage():

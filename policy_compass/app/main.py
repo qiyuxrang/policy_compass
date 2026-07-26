@@ -115,7 +115,9 @@ async def lifespan(app: FastAPI):
     chunks = load_chunks()
     bm25 = BM25Retriever(chunks, userdict=Path("data/userdict.txt"))
     retriever = Retriever(bm25=bm25, milvus=get_milvus())
-    GRAPH["graph"] = build_graph(retriever, LLM())
+    llm = LLM()
+    GRAPH["graph"] = build_graph(retriever, llm)
+    GRAPH["llm"] = llm  # 评测 runner 采样 stats 计数器用
     try:
         yield
     finally:
