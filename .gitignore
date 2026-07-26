@@ -1,7 +1,6 @@
 __pycache__/
 .env
 .venv/
-data/raw/
 data/chunks.jsonl
 volumes/
 .pytest_cache/
