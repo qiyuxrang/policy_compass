@@ -34,6 +34,17 @@ POLICY_TERMS = TOPIC_TERMS + (
     "待遇",
 )
 COUNT_ANSWER_RE = re.compile(r"\d+\s*(个|名|人|项|家|次|天|月|年|工作日)")
+HISTORICAL_HINT_TERMS = (
+    "高校毕业生",
+    "社会保险",
+    "社保",
+    "就业见习",
+    "见习",
+    "职业技能",
+    "培训",
+    "用人单位",
+    "创业",
+)
 
 
 def _is_rate_limited(exc: Exception) -> bool:
@@ -159,6 +170,22 @@ def _has_literal_count_answer(query: str, chunks) -> bool:
     )
 
 
+def _term_in_text(term: str, text: str) -> bool:
+    if term in ("社保", "社会保险"):
+        return "社保" in text or "社会保险" in text
+    return term in text
+
+
+def _has_historical_topic_match(query: str, chunks) -> bool:
+    terms = [term for term in HISTORICAL_HINT_TERMS if term in query]
+    if len(terms) < 2:
+        return False
+    return any(
+        c.validity != "有效" and all(_term_in_text(term, c.text) for term in terms)
+        for c in chunks[:3]
+    )
+
+
 def make_nodes(retriever, llm):
     async def route(state: GraphState):
         preset_city = state.get("city") if state.get("city") in prompts.CITIES else None
@@ -276,6 +303,23 @@ def make_nodes(retriever, llm):
         return {"rewritten_query": new_q, "rewrite_count": state["rewrite_count"] + 1}
 
     async def refuse(state: GraphState):
+        query = state.get("rewritten_query") or _effective_query(state)
+        try:
+            chunks, degraded = await retriever.retrieve(
+                query, city=state.get("city"), include_expired=True
+            )
+        except Exception:
+            chunks, degraded = [], []
+        if _has_historical_topic_match(query, chunks):
+            return {
+                "final_answer": (
+                    "抱歉，当前有效政策库中没有足够依据回答这个问题。"
+                    "检索到相关历史或非现行文件，但这些文件已标记为废止或被修改，"
+                    "不能作为当前政策标准依据；建议核验最新官方文件后再判断。"
+                ),
+                "refusal_reason": "依据不足",
+                "degraded": [*(state.get("degraded") or []), *degraded],
+            }
         return {"final_answer": prompts.REFUSAL_INSUFFICIENT, "refusal_reason": "依据不足"}
 
     async def generate(state: GraphState):

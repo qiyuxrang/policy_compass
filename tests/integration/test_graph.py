@@ -232,7 +232,7 @@ async def test_followup_keeps_context_when_rewrite_fails():
         }
     )
 
-    assert len(retriever.queries) == 2
+    assert len(retriever.queries) == 3
     assert all("西安本科补贴多少" in query for query in retriever.queries)
 
 
@@ -273,7 +273,58 @@ async def test_rewrite_loop_then_refuse():
     graph = build_graph(retriever, llm)
     out = await graph.ainvoke({"query": "冷门问题", "history": []})
     assert out["refusal_reason"] == "依据不足"
-    assert retriever.calls == 2  # 原始 1 次 + 改写 1 次
+    assert retriever.calls == 3  # 原始 1 次 + 改写 1 次 + 历史文件检查 1 次
+
+
+async def test_refuse_mentions_non_current_policy_when_historical_match_exists():
+    expired = _chunk(
+        "B-0",
+        "[文件B·B号·第二条] 高校毕业生社会保险补贴养老保险400元/月",
+        validity="废止",
+    )
+
+    class HistoricalRetriever(FakeRetriever):
+        async def retrieve(self, query, city=None, include_expired=False):
+            self.calls += 1
+            return ([expired] if include_expired else []), []
+
+    llm = FakeLLM(
+        {
+            "评估器": ['{"grade": "insufficient", "reason": "有效文件不足"}'],
+            "改写器": ['{"query": "高校毕业生社保补贴标准"}'],
+        }
+    )
+    graph = build_graph(HistoricalRetriever([]), llm)
+    out = await graph.ainvoke(
+        {"query": "高校毕业生社保补贴标准是多少", "history": [], "city": "西安"}
+    )
+    assert out["refusal_reason"] == "依据不足"
+    assert "历史或非现行文件" in out["final_answer"]
+    assert "不能作为当前政策标准依据" in out["final_answer"]
+
+
+async def test_refuse_does_not_mention_history_for_loose_topic_match():
+    expired = _chunk("B-0", "[文件B·B号·第二条] 高校毕业生养老保险400元/月", validity="废止")
+
+    class HistoricalRetriever(FakeRetriever):
+        async def retrieve(self, query, city=None, include_expired=False):
+            self.calls += 1
+            return ([expired] if include_expired else []), []
+
+    llm = FakeLLM(
+        {
+            "评估器": ['{"grade": "insufficient", "reason": "有效文件不足"}'],
+            "改写器": ['{"query": "租房补贴"}'],
+        }
+    )
+    graph = build_graph(HistoricalRetriever([]), llm)
+    out = await graph.ainvoke(
+        {"query": "应届毕业生租房补贴每月多少钱", "history": [], "city": "西安"}
+    )
+    assert out["refusal_reason"] == "依据不足"
+    assert out["final_answer"] == (
+        "抱歉，知识库中没有足够依据回答这个问题。建议咨询当地人社部门或补充相关政策文件后再试。"
+    )
 
 
 async def test_verify_amount_fail_then_regenerate_pass():
