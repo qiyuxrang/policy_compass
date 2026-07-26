@@ -50,7 +50,9 @@ def _is_transient(exc: Exception) -> bool:
     if isinstance(exc, APIStatusError):
         # 404 偶发、5xx 服务端错误重试；4xx 鉴权/请求格式错误不重试
         return exc.status_code == 404 or exc.status_code >= 500
-    return False
+    # 流式读取中途断连：openai SDK 只在请求阶段包装传输错误，astream 迭代
+    # 阶段的 httpx.ReadError/RemoteProtocolError 会裸抛出来
+    return isinstance(exc, httpx.TransportError)
 
 
 class LLM:

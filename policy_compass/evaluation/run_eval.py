@@ -13,6 +13,17 @@ REPORT = Path(__file__).parent / "report.md"
 LAST_RUN = Path(__file__).parent / "last_run.jsonl"  # 每用例节点耗时/重试取证工件
 
 
+def is_transient_error(exc: Exception) -> bool:
+    """用例级重跑判定：传输层断连按类型识别（httpx.ReadError 的 str 是空串），
+    其余保留消息匹配兜底（LangGraph 会把底层异常包进自家类型抛出）。"""
+    import httpx
+
+    if isinstance(exc, httpx.TransportError):
+        return True
+    msg = str(exc).lower()
+    return "404" in msg or "connection" in msg or "timeout" in msg or "readerror" in msg
+
+
 def score_case(case: dict, result: dict) -> dict:
     """单例打分。result 需含 final_answer/citations(list[dict])/refusal_reason。
 
@@ -191,9 +202,7 @@ async def run_all(limit: int | None = None, case_gap: float = 2.0) -> None:
                     break
                 except Exception as exc:
                     last_exc = exc
-                    msg = str(exc).lower()
-                    transient = "404" in msg or "connection" in msg or "timeout" in msg
-                    if not transient or attempt == 3:
+                    if not is_transient_error(exc) or attempt == 3:
                         raise
                     wait = 2.0 * (attempt + 1)
                     print(f"  [retry {attempt + 1}] {type(exc).__name__}: 等待 {wait:.0f}s 后重试")

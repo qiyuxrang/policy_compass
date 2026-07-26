@@ -140,6 +140,28 @@ async def test_retry_and_parse_counters_track_llm_instability(monkeypatch):
     assert llm.stats == {"transient_retries": 1, "parse_retries": 1}
 
 
+async def test_ainvoke_text_retries_on_stream_read_error(monkeypatch):
+    """流式读取中途断连抛裸 httpx.ReadError（str 为空），必须按瞬时错误重试。"""
+    calls = {"n": 0}
+
+    class Chunk:
+        def __init__(self, content):
+            self.content = content
+
+    class FakeChat:
+        async def astream(self, messages, config=None):
+            calls["n"] += 1
+            yield Chunk("政")
+            if calls["n"] == 1:
+                raise httpx.ReadError("")  # openai SDK 不包装流中途的传输层错误
+            yield Chunk("策")
+
+    llm = LLM(chat_model=FakeChat())
+    monkeypatch.setattr(llm, "_backoff", 0.0)
+    assert await llm.ainvoke_text("x") == "政策"
+    assert calls["n"] == 2
+
+
 async def test_ainvoke_json_retries_on_connection_error(monkeypatch):
     """连接级错误（网络抖动）也属 transient，应重试。"""
     calls = {"n": 0}

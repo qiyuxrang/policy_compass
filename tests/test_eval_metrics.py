@@ -1,10 +1,20 @@
+import httpx
+
 from policy_compass.evaluation.run_eval import (
     gate_failures,
+    is_transient_error,
     latency_evidence,
     metric_summary,
     percentile,
     score_case,
 )
+
+
+def test_transient_error_covers_bare_transport_errors():
+    """httpx.ReadError 的 str 为空串，纯消息匹配放不过它，必须按类型识别。"""
+    assert is_transient_error(httpx.ReadError(""))
+    assert is_transient_error(RuntimeError("Error code: 404"))
+    assert not is_transient_error(RuntimeError("Invalid API key"))
 
 
 def test_qa_citation_hit():
